@@ -174,13 +174,19 @@ async function pintaFila(tel) {
 pintaFila((leer('ai_tel') || '').replace(/\D/g, ''));
 const aviso = (t, c = 'bad') => $('msg').innerHTML = `<div class="alert ${c}">${t}</div>`;
 $('enviar').onclick = async () => {
-  const tel = $('tel').value.replace(/\D/g, '').slice(-10);
+  let tel = $('tel').value.replace(/\D/g, '');
+  if (tel.length === 12 && tel.startsWith('52')) tel = tel.slice(2);        // +52 33 1234 5678
+  if (tel.length === 13 && tel.startsWith('521')) tel = tel.slice(3);       // +521 33 1234 5678
   const tot = KEYS.reduce((x, m) => x + q[m], 0);
-  if (tel.length !== 10) return aviso('Escribe tu teléfono a 10 dígitos.');
+  if (tel.length !== 10) { $('tel').focus(); return aviso(`Tu teléfono tiene ${tel.length} dígitos. Deben ser 10, ej. 33 1234 5678.`); }
+  if (/^[01]/.test(tel) || /^(\d)\1{9}$/.test(tel)) { $('tel').focus(); return aviso('Revisa tu teléfono: ese número no parece válido.'); }
   if (!tot) return aviso('Elige al menos un garrafón.');
-  if (pideDom && !$('dom').value.trim()) return aviso('Escribe tu domicilio para llevarte tu pedido.');
-  const b = $('enviar'); b.disabled = true; b.textContent = 'Enviando…'; $('msg').innerHTML = '';
   if (tot > 20) return aviso('Máximo 20 garrafones por pedido. Para más, escríbenos por WhatsApp.');
+  if (pideDom && !$('dom').value.trim()) return aviso('Escribe tu domicilio para llevarte tu pedido.');
+  const telFmt = `${tel.slice(0, 2)} ${tel.slice(2, 6)} ${tel.slice(6)}`;
+  if (!confirm(`Te vamos a contactar a este número:\n\n${telFmt}\n\n¿Es correcto?`)) { $('tel').focus(); return aviso('Corrige tu teléfono y vuelve a enviar.', 'inf'); }
+  $('tel').value = telFmt;
+  const b = $('enviar'); b.disabled = true; b.textContent = 'Enviando…'; $('msg').innerHTML = '';
   const marcas = Object.fromEntries(KEYS.filter(m => q[m] > 0).map(m => [m, q[m]]));
   try {
     const { data: r, error } = await sb.rpc('pedido_en_linea', { p_telefono: tel, p_marcas: marcas, p_forma_pago: fp,
