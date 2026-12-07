@@ -1573,6 +1573,7 @@ function editarCliente(c, onSave) {
         correo_factura: val('ec-mail') || null, notas: val('ec-no') || null, activo: chk('ec-a'), siempre_credito: chk('ec-sc'),
         contacto: val('ec-ct') || null, quien_recibe: val('ec-qr') || null, dias_credito: val('ec-dc') === '' ? null : Number(val('ec-dc')),
         forma_pago_habitual: val('ec-fp') || null, dias_entrega: (() => { const d = [...box.querySelectorAll('.ec-dia:checked')].map(i => i.value); return d.length ? d : null; })() };
+      if (S.clientes.length && !S.clientes.some(x => 'siempre_credito' in x)) { if (row.siempre_credito) throw new Error('"Siempre a crédito" se activa cuando Arqui apruebe el SQL 43. Quita esa casilla para guardar.'); delete row.siempre_credito; }
       let id = c.id;
       if (nuevo) { const { data, error } = await sb.from('clientes').insert(row).select('id').single(); if (error) throw error; id = data.id; }
       else { const { error } = await sb.from('clientes').update(row).eq('id', id); if (error) throw error; }
