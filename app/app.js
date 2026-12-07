@@ -1223,11 +1223,18 @@ const VISTAS_DUENO = {
     const { data, error } = await sb.from('clientes').select('*').order('nombre');
     if (error) throw error;
     main.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Clientes</h2><span class="sp"></span><button class="btn sm" id="c-nuevo">Nuevo cliente</button></div>
+      <div class="row" style="margin:10px 0;gap:8px"><input type="search" id="c-q" placeholder="Buscar por nombre, teléfono, RFC o domicilio…" value="${esc(S.cliQ || '')}" style="flex:1"><span class="tag inf" id="c-n"></span></div>
       <div class="tw"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Teléfono</th><th class="n">Precio especial</th><th>RFC</th><th>Constancia</th><th></th></tr></thead><tbody>
-      ${data.map(c => `<tr><td><b>${esc(c.nombre)}</b>${c.activo ? '' : ' <span class="tag">Inactivo</span>'}<br><span class="mut small">${esc(c.domicilio || '')}</span></td><td>${esc(c.tipo)}</td><td>${esc(c.telefono || '')}</td>
+      ${data.map(c => `<tr data-q="${esc([c.nombre, c.razon_social, c.telefono, String(c.telefono || '').replace(/\D/g, ''), c.rfc, c.domicilio, c.tipo].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())}"><td><b>${esc(c.nombre)}</b>${c.activo ? '' : ' <span class="tag">Inactivo</span>'}<br><span class="mut small">${esc(c.domicilio || '')}</span></td><td>${esc(c.tipo)}</td><td>${esc(c.telefono || '')}</td>
         <td class="n">${c.precio_especial ? money(c.precio_especial) : '—'}</td><td>${esc(c.rfc || '')}</td><td>${c.constancia_path ? `<button class="btn sm sec" data-cons="${esc(c.constancia_path)}">Ver</button>` : '—'}</td>
         <td class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-ed="${c.id}">Editar</button>${c.rfc ? `<button class="btn sm sec" data-fis="${c.id}">Datos fiscales</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Aún no hay clientes</td></tr>'}
       </tbody></table></div></div>`;
+    const filtra = () => {
+      const q = (S.cliQ || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+      let n = 0; main.querySelectorAll('tr[data-q]').forEach(tr => { const ok = q.every(w => tr.dataset.q.includes(w)); tr.style.display = ok ? '' : 'none'; if (ok) n++; });
+      document.getElementById('c-n').textContent = `${n} de ${data.length}`;
+    };
+    const iq = document.getElementById('c-q'); iq.oninput = () => { S.cliQ = iq.value; filtra(); }; filtra();
     const reload = async () => { await cargarCatalogos(); VISTAS_DUENO.clientes(main); };
     document.getElementById('c-nuevo').onclick = () => editarCliente(null, reload);
     main.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarCliente(data.find(c => c.id == b.dataset.ed), reload));
