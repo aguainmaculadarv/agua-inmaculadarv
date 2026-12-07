@@ -354,7 +354,10 @@ const VISTAS_PLANTA = {
       uc.innerHTML = S.ultimoCambio != null && !lines.length ? `<div class="alert inf" style="margin-bottom:12px;font-size:18px">Última venta · Pagó con ${money(S.ultimoCambio.paga)} · <b>Cambio ${money(S.ultimoCambio.cambio)}</b></div>` : '';
       document.querySelectorAll('#pay button').forEach(b => b.classList.toggle('on', b.dataset.p === S.pago));
       const c = S.clientes.find(x => x.id == S.clienteId);
-      document.getElementById('v-cred').innerHTML = c && (c.tipo === 'empresa' || c.tipo === 'restaurante')
+      if (c?.siempre_credito && S.pago !== 'credito') { S.pago = 'credito'; return pintar(); }
+      document.querySelectorAll('#pay button').forEach(b => { b.disabled = !!c?.siempre_credito; });
+      if (c?.siempre_credito) { document.getElementById('v-cred').innerHTML = `<div class="alert inf"><b>${esc(c.nombre)}</b> siempre paga <b>a crédito</b> (se factura). No se le cobra aquí.</div>`; }
+      else document.getElementById('v-cred').innerHTML = c && (c.tipo === 'empresa' || c.tipo === 'restaurante')
         ? `<label class="chk"><input type="checkbox" id="v-credito" ${S.pago === 'credito' ? 'checked' : ''}> A crédito (se cobra después por transferencia)</label>` : '';
       const vc = document.getElementById('v-credito');
       if (vc) vc.onchange = () => { S.pago = vc.checked ? 'credito' : 'efectivo'; pintar(); };
@@ -363,7 +366,7 @@ const VISTAS_PLANTA = {
       document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { if (--S.cart[b.dataset.m] <= 0) delete S.cart[b.dataset.m]; pintar(); });
     };
     document.querySelectorAll('#pay button').forEach(b => b.onclick = () => { S.pago = b.dataset.p; pintar(); });
-    document.getElementById('v-cli').onchange = e => { S.clienteId = e.target.value || null; if (!S.clienteId && S.pago === 'credito') S.pago = 'efectivo'; pintar(); };
+    document.getElementById('v-cli').onchange = e => { const prev = S.clientes.find(x => x.id == S.clienteId); S.clienteId = e.target.value || null; if ((!S.clienteId || prev?.siempre_credito) && S.pago === 'credito') S.pago = 'efectivo'; pintar(); };
     document.getElementById('v-limpiar').onclick = () => { S.cart = {}; S.clienteId = null; S.pago = 'efectivo'; S.pagaCon = null; S.ultimoCambio = null; VISTAS_PLANTA.vender(main); };
     const pedirFirma = c => new Promise(res => {
       const sug = c.quien_recibe && c.quien_recibe.toLowerCase() !== 'encargado' ? c.quien_recibe : '';
@@ -1558,6 +1561,7 @@ function editarCliente(c, onSave) {
     <div class="grid g2">${f('ec-rfc', 'RFC', c.rfc)}${f('ec-rs', 'Razón social', c.razon_social)}${f('ec-rg', 'Régimen fiscal', c.regimen_fiscal)}${f('ec-cp', 'Código postal fiscal', c.cp_fiscal)}${f('ec-uso', 'Uso de CFDI', c.uso_cfdi)}${f('ec-mail', 'Correo para factura', c.correo_factura, 'email')}</div>
     <div class="field"><label>Constancia de situación fiscal (PDF o foto)</label><input type="file" id="ec-cons" accept="application/pdf,image/*">${c.constancia_path ? '<span class="mut small">Ya hay una constancia guardada; subir otra la reemplaza.</span>' : ''}</div>
     ${f('ec-no', 'Notas', c.notas)}
+    <label class="chk"><input type="checkbox" id="ec-sc" ${c.siempre_credito ? 'checked' : ''}> Siempre a crédito (en ventanilla se cobra a crédito aunque elijan otra forma)</label>
     <label class="chk"><input type="checkbox" id="ec-a" ${c.activo ? 'checked' : ''}> Activo</label>
     <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn" id="ec-b">Guardar</button></div>`,
     (box, close) => box.querySelector('#ec-b').onclick = e => busy(e.currentTarget, async () => {
@@ -1566,7 +1570,7 @@ function editarCliente(c, onSave) {
       if (pe !== null) { const rel = S.productos.find(p => p.nombre === 'Relleno garrafón'); if (rel && pe < costoProducto(rel) && !(await confirmar(`El precio especial ${money(pe)} queda abajo del costo estimado (${money(costoProducto(rel))}). ¿Guardar?`))) return; }
       const row = { nombre: val('ec-n'), tipo: val('ec-t'), telefono: val('ec-tel') || null, precio_especial: pe, domicilio: val('ec-dom') || null, maps_url: val('ec-map') || null,
         rfc: val('ec-rfc').toUpperCase() || null, razon_social: val('ec-rs') || null, regimen_fiscal: val('ec-rg') || null, cp_fiscal: val('ec-cp') || null, uso_cfdi: val('ec-uso') || null,
-        correo_factura: val('ec-mail') || null, notas: val('ec-no') || null, activo: chk('ec-a'),
+        correo_factura: val('ec-mail') || null, notas: val('ec-no') || null, activo: chk('ec-a'), siempre_credito: chk('ec-sc'),
         contacto: val('ec-ct') || null, quien_recibe: val('ec-qr') || null, dias_credito: val('ec-dc') === '' ? null : Number(val('ec-dc')),
         forma_pago_habitual: val('ec-fp') || null, dias_entrega: (() => { const d = [...box.querySelectorAll('.ec-dia:checked')].map(i => i.value); return d.length ? d : null; })() };
       let id = c.id;
@@ -1837,7 +1841,7 @@ async function historialCliente(c, desde, hasta) {
     <div class="grid g2" style="margin:12px 0"><div class="kpi"><div class="l">Sin facturar</div><div class="v">${money0(sum(pend))}</div><div class="s">${pend.length} ${pend.length === 1 ? "nota" : "notas"}</div></div>
       <div class="kpi"><div class="l">Ya facturado</div><div class="v">${money0(sum(fac))}</div><div class="s">${fac.length} ${fac.length === 1 ? "nota" : "notas"}</div></div></div>
     <div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Fecha</th><th>Nota</th><th>Pago</th><th class="n">Total</th><th>Factura</th><th>Nota</th></tr></thead><tbody>
-      ${vivas.map(v => `<tr><td>${v.facturada ? '' : `<input type="checkbox" data-hv="${v.id}" checked>`}</td><td>${dia(v.fecha)}</td><td class="mut small">#${v.id}${v.canal === 'empresa' ? ' · entrega' : ''}</td><td>${esc(v.forma_pago)}</td><td class="n">${money(v.total)}</td><td>${v.facturada ? `<span class="tag ok">${esc(v.folio_factura || 'Sí')}</span>` : '<span class="tag warn">Pendiente</span>'}</td><td><button class="btn sm ${firmada(v) ? 'sec' : 'ghost'}" data-hn="${v.id}">${firmada(v) ? '✓ Firmada' : 'Ver'}</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin notas en este periodo</td></tr>'}
+      ${vivas.map(v => `<tr><td>${v.facturada ? '' : `<input type="checkbox" data-hv="${v.id}" checked>`}</td><td>${dia(v.fecha)}</td><td class="mut small">#${v.id}${v.canal === 'empresa' ? ' · entrega' : ''}</td><td>${esc(v.forma_pago)}<br><a href="#" class="small" data-cp="${v.id}">Cambiar</a></td><td class="n">${money(v.total)}</td><td>${v.facturada ? `<span class="tag ok">${esc(v.folio_factura || 'Sí')}</span>` : '<span class="tag warn">Pendiente</span>'}</td><td><button class="btn sm ${firmada(v) ? 'sec' : 'ghost'}" data-hn="${v.id}">${firmada(v) ? '✓ Firmada' : 'Ver'}</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin notas en este periodo</td></tr>'}
     </tbody></table></div>
     ${pend.length ? `<div class="total"><span>Notas seleccionadas</span><span id="hc-s"></span></div>
     <div class="row" style="gap:8px"><div class="field" style="margin:0;flex:1"><label>Folio de la factura</label><input type="text" id="hc-f" placeholder="Al facturar, escribe el folio"></div>
@@ -1846,6 +1850,18 @@ async function historialCliente(c, desde, hasta) {
   (box, close) => {
     box.querySelector('#hc-ver').onclick = () => { close(); historialCliente(c, box.querySelector('#hc-d').value, box.querySelector('#hc-h').value); };
     box.querySelectorAll('[data-hn]').forEach(b => b.onclick = () => busy(b, async () => { const id = Number(b.dataset.hn), en = entDe(id); await (en ? mostrarNotaEntrega(en.id) : mostrarNotaVenta(id)); }));
+    box.querySelectorAll('[data-cp]').forEach(a => a.onclick = ev => { ev.preventDefault();
+      const v = vivas.find(x => x.id == a.dataset.cp); close();
+      modal(`<h2>Cambiar forma de pago</h2><p class="mut">Nota #${v.id} · ${dia(v.fecha)} · ${money(v.total)} · hoy: <b>${esc(v.forma_pago)}</b></p>
+        <div class="field"><label>Nueva forma de pago</label><select id="cp-f">${['credito', 'transferencia', 'efectivo'].map(f => `<option value="${f}" ${f === (v.forma_pago === 'credito' ? 'transferencia' : 'credito') ? 'selected' : ''}>${{ credito: 'Crédito', transferencia: 'Transferencia', efectivo: 'Efectivo' }[f]}</option>`).join('')}</select></div>
+        <div class="field"><label>Motivo</label><input type="text" id="cp-m" placeholder="ej. Espinosa siempre es a crédito"></div>
+        <p class="mut small">Si el turno ya cerró, su corte se ajusta solo.</p>
+        <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn" id="cp-b">Guardar</button></div>`,
+        (b2, c2) => b2.querySelector('#cp-b').onclick = e => busy(e.currentTarget, async () => {
+          if (!b2.querySelector('#cp-m').value.trim()) throw new Error('Escribe el motivo');
+          const { error: e3 } = await sb.rpc('cambiar_pago_venta', { p_venta_id: v.id, p_forma: b2.querySelector('#cp-f').value, p_motivo: b2.querySelector('#cp-m').value.trim() });
+          if (e3) throw e3; c2(); toast('Forma de pago cambiada', 'ok'); historialCliente(c, desde, hasta);
+        })); });
     const marc = () => [...box.querySelectorAll('[data-hv]:checked')].map(i => Number(i.dataset.hv));
     const pinta = () => { const e = box.querySelector('#hc-s'); if (e) e.textContent = `${marc().length} · ${money(sum(pend.filter(v => marc().includes(v.id))))}`; };
     box.querySelectorAll('[data-hv]').forEach(i => i.onchange = pinta); pinta();
