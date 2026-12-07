@@ -1228,7 +1228,7 @@ const VISTAS_DUENO = {
       <div class="tw"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Teléfono</th><th class="n">Precio especial</th><th>RFC</th><th>Constancia</th><th></th></tr></thead><tbody>
       ${data.map(c => `<tr data-t="${esc(c.tipo)}" data-f="${c.rfc && c.requiere_factura !== false ? 1 : 0}" data-q="${esc([c.nombre, c.razon_social, c.telefono, String(c.telefono || '').replace(/\D/g, ''), c.rfc, c.domicilio, c.tipo].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())}"><td><b>${esc(c.nombre)}</b>${c.activo ? '' : ' <span class="tag">Inactivo</span>'}<br><span class="mut small">${esc(c.domicilio || '')}</span></td><td>${esc(c.tipo)}</td><td>${esc(c.telefono || '')}</td>
         <td class="n">${c.precio_especial ? money(c.precio_especial) : '—'}</td><td>${esc(c.rfc || '')}</td><td>${c.constancia_path ? `<button class="btn sm sec" data-cons="${esc(c.constancia_path)}">Ver</button>` : '—'}</td>
-        <td class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-ed="${c.id}">Editar</button>${c.rfc ? `<button class="btn sm sec" data-fis="${c.id}">Datos fiscales</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Aún no hay clientes</td></tr>'}
+        <td class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-ed="${c.id}">Editar</button><button class="btn sm ghost" data-hist="${c.id}">Historial</button>${c.rfc ? `<button class="btn sm sec" data-fis="${c.id}">Datos fiscales</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Aún no hay clientes</td></tr>'}
       </tbody></table></div></div>`;
     const filtra = () => {
       const q = (S.cliQ || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -1242,6 +1242,7 @@ const VISTAS_DUENO = {
     document.getElementById('c-nuevo').onclick = () => editarCliente(null, reload);
     main.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarCliente(data.find(c => c.id == b.dataset.ed), reload));
     main.querySelectorAll('[data-cons]').forEach(b => b.onclick = () => verFoto(b.dataset.cons, 'fiscal'));
+    main.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => historialCliente(data.find(c => c.id == b.dataset.hist)));
     main.querySelectorAll('[data-fis]').forEach(b => b.onclick = () => datosFiscales(data.find(c => c.id == b.dataset.fis)));
   },
 
@@ -1810,3 +1811,46 @@ document.addEventListener('change', async ev => {
     toast(falta.length ? `Listo, revisa: no encontré ${falta.join(', ')}` : 'Datos fiscales llenados. Revisa y guarda.', falta.length ? 'warn' : 'ok');
   } catch (e) { toast(errMsg(e), 'bad'); }
 });
+
+
+/* ---------- Historial de un cliente: notas en un periodo, última factura, marcar facturado ---------- */
+async function historialCliente(c, desde, hasta) {
+  const dia = t => new Date(t).toLocaleDateString('es-MX', { timeZone: CFG.ZONA, day: '2-digit', month: 'short', year: 'numeric' });
+  const { data: ult } = await sb.from('ventas').select('fecha,folio_factura').eq('cliente_id', c.id).eq('facturada', true).eq('cancelada', false).order('fecha', { ascending: false }).limit(1);
+  const u = ult?.[0];
+  hasta = hasta || fechaMX();
+  desde = desde || (u ? addDays(fechaMX(new Date(u.fecha)), 1) : addDays(hasta, -90));
+  const { data: vs, error } = await sb.from('ventas').select('id,fecha,total,forma_pago,facturada,folio_factura,cancelada,canal')
+    .eq('cliente_id', c.id).gte('fecha', inicioMX(desde)).lt('fecha', inicioMX(addDays(hasta, 1))).order('fecha');
+  if (error) { toast(errMsg(error), 'bad'); return; }
+  const vivas = (vs || []).filter(v => !v.cancelada);
+  const pend = vivas.filter(v => !v.facturada), fac = vivas.filter(v => v.facturada);
+  const sum = a => a.reduce((x, v) => x + num(v.total), 0);
+  modal(`<h2>${esc(c.nombre)}</h2>
+    <div class="alert ${u ? 'inf' : 'warn'}">${u ? `Última factura: <b>folio ${esc(u.folio_factura || 's/folio')}</b>, cubre hasta la nota del <b>${dia(u.fecha)}</b>.` : 'Todavía no tiene notas marcadas como facturadas.'}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><div class="field" style="margin:0"><label>Desde</label><input type="date" id="hc-d" value="${desde}"></div>
+      <div class="field" style="margin:0"><label>Hasta</label><input type="date" id="hc-h" value="${hasta}"></div><button class="btn sec" id="hc-ver" style="align-self:flex-end">Ver</button></div>
+    <div class="grid g2" style="margin:12px 0"><div class="kpi"><div class="l">Sin facturar</div><div class="v">${money0(sum(pend))}</div><div class="s">${pend.length} ${pend.length === 1 ? "nota" : "notas"}</div></div>
+      <div class="kpi"><div class="l">Ya facturado</div><div class="v">${money0(sum(fac))}</div><div class="s">${fac.length} ${fac.length === 1 ? "nota" : "notas"}</div></div></div>
+    <div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Fecha</th><th>Nota</th><th>Pago</th><th class="n">Total</th><th>Factura</th></tr></thead><tbody>
+      ${vivas.map(v => `<tr><td>${v.facturada ? '' : `<input type="checkbox" data-hv="${v.id}" checked>`}</td><td>${dia(v.fecha)}</td><td class="mut small">#${v.id}${v.canal === 'empresa' ? ' · entrega' : ''}</td><td>${esc(v.forma_pago)}</td><td class="n">${money(v.total)}</td><td>${v.facturada ? `<span class="tag ok">${esc(v.folio_factura || 'Sí')}</span>` : '<span class="tag warn">Pendiente</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin notas en este periodo</td></tr>'}
+    </tbody></table></div>
+    ${pend.length ? `<div class="total"><span>Notas seleccionadas</span><span id="hc-s"></span></div>
+    <div class="row" style="gap:8px"><div class="field" style="margin:0;flex:1"><label>Folio de la factura</label><input type="text" id="hc-f" placeholder="Al facturar, escribe el folio"></div>
+      <button class="btn" id="hc-b" style="align-self:flex-end">Marcar facturado</button></div>` : ''}
+    <div class="row" style="margin-top:10px"><button class="btn ghost" data-close>Cerrar</button></div>`,
+  (box, close) => {
+    box.querySelector('#hc-ver').onclick = () => { close(); historialCliente(c, box.querySelector('#hc-d').value, box.querySelector('#hc-h').value); };
+    const marc = () => [...box.querySelectorAll('[data-hv]:checked')].map(i => Number(i.dataset.hv));
+    const pinta = () => { const e = box.querySelector('#hc-s'); if (e) e.textContent = `${marc().length} · ${money(sum(pend.filter(v => marc().includes(v.id))))}`; };
+    box.querySelectorAll('[data-hv]').forEach(i => i.onchange = pinta); pinta();
+    const b = box.querySelector('#hc-b');
+    if (b) b.onclick = e => busy(e.currentTarget, async () => {
+      const ids = marc(), fol = box.querySelector('#hc-f').value.trim();
+      if (!ids.length) throw new Error('Palomea al menos una nota');
+      if (!fol) throw new Error('Escribe el folio de la factura');
+      const { error: e2 } = await sb.from('ventas').update({ facturada: true, folio_factura: fol }).in('id', ids);
+      if (e2) throw e2; close(); toast(`${ids.length} notas marcadas como facturadas`, 'ok'); historialCliente(c, desde, hasta);
+    });
+  });
+}
