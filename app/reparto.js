@@ -538,7 +538,7 @@ async function vistaPedidos(main) {
       <button class="btn big" id="pd-b">Enviar pedido a Javier</button>
       <p class="mut small">El cliente se guarda solo con su teléfono. La próxima vez lo encuentras en el buscador con su último pedido.</p>
     </div>
-    <div class="card"><div class="row"><h2 style="margin:0">Pedidos de hoy</h2><span class="sp"></span>${Object.keys(fila).length ? `<button class="btn sm sec" id="pd-av">Avisar a pendientes (${Object.keys(fila).length})</button>` : ''}</div><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Estado</th><th></th></tr></thead><tbody>
+    <div class="card"><div class="row"><h2 style="margin:0">Pedidos de hoy</h2><span class="sp"></span>${Object.keys(fila).length ? `<button class="btn sm sec" id="pd-av">Avisar a pendientes (${Object.keys(fila).length})</button><button class="btn sm ok" id="pd-wa">Mandar lista por WhatsApp</button>` : ''}</div><div class="tw"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Estado</th><th></th></tr></thead><tbody>
       ${(ps || []).map(p => `<tr><td><span class="mut small">#${p.id}${fila[p.id] ? ` · <b>${fila[p.id]}º en la fila</b>` : ''}</span><br><b>${esc(p.nombre)}</b><br><span class="mut small">${esc(p.domicilio)}</span></td>
         <td>${esc(txtMarcas(p))}<br><span class="mut small">${fmtHora(p.creado_en)} · ${esc(p.forma_pago)}${p.origen === 'cliente' ? ' · <b>pidió en línea</b>' : ''}</span>${p.notas ? `<br><span class="mut small">${esc(p.notas)}</span>` : ''}</td>
         <td>${tag(p.estado)}${p.estado === 'entregado' ? `<br><span class="mut small">${fmtHora(p.entregado_en)} · ${money(p.monto_cobrado)} ${esc(p.forma_pago_real)}</span>` : ''}</td>
@@ -653,6 +653,19 @@ async function vistaPedidos(main) {
   if (bz('pz-hoy')) bz('pz-hoy').onclick = e => busy(e.currentTarget, async () => { if (await confirmar('¿Pausar los pedidos en línea <b>solo por hoy</b>? Mañana se reactivan solos.', 'Pausar hoy')) await ponPausa(hoy, 'Pedidos en línea pausados por hoy'); });
   if (bz('pz-siempre')) bz('pz-siempre').onclick = e => busy(e.currentTarget, async () => { if (await confirmar('¿Pausar los pedidos en línea <b>hasta que los reactives</b>?', 'Pausar')) await ponPausa('siempre', 'Pedidos en línea pausados'); });
   if (bz('pz-on')) bz('pz-on').onclick = e => busy(e.currentTarget, () => ponPausa('', 'Pedidos en línea reactivados'));
+  const bwa = document.getElementById('pd-wa');
+  if (bwa) bwa.onclick = async () => {
+    const pend = (ps || []).filter(p => p.estado === 'pendiente').sort((a, b) => String(a.creado_en).localeCompare(String(b.creado_en)));
+    const tot = pend.reduce((x, p) => x + num(p.cantidad), 0);
+    const txt = `*Pedidos pendientes · ${new Date().toLocaleDateString('es-MX', { timeZone: CFG.ZONA, weekday: 'short', day: '2-digit', month: 'short' })}*\n${pend.length} pedidos · ${tot} garrafones\n\n` +
+      pend.map((p, i) => [`*${i + 1}. #${p.id} ${p.nombre || ''}*`,
+        `📍 ${p.domicilio || ''}`, p.maps_url ? p.maps_url : `https://maps.google.com/?q=${encodeURIComponent((p.domicilio || '') + ' Tlajomulco Jalisco')}`,
+        `📞 ${p.telefono || '—'}`,
+        `💧 ${p.marcas ? Object.entries(p.marcas).map(([m, q]) => q + ' ' + m).join(', ') : (p.cantidad || '') + ' garrafones'} · ${money(totalPedido(p, num(p.cantidad)))} · ${p.forma_pago || ''}${p.pago_confirmado_en ? ' (ya pagó)' : ''}`,
+        p.notas ? `📝 ${p.notas}` : ''].filter(Boolean).join('\n')).join('\n\n');
+    if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(txt); toast('Lista copiada. Pégala en WhatsApp.', 'ok'); } catch { window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank'); }
+  };
   const bav = document.getElementById('pd-av');
   if (bav) bav.onclick = () => {
     const pend = (ps || []).filter(p => p.estado === 'pendiente').sort((a, b) => fila[a.id] - fila[b.id]);
