@@ -1838,6 +1838,7 @@ async function historialCliente(c, desde, hasta) {
     <div class="row" style="gap:8px;flex-wrap:wrap"><div class="field" style="margin:0"><label>Desde</label><input type="date" id="hc-d" value="${desde}"></div>
       <div class="field" style="margin:0"><label>Hasta</label><input type="date" id="hc-h" value="${hasta}"></div><button class="btn sec" id="hc-ver" style="align-self:flex-end">Ver</button></div>
     <p class="mut small" style="margin:8px 0 0">${vivas.filter(firmada).length} de ${vivas.length} notas con firma. Pica "✓ Firmada" para ver o compartir la nota.</p>
+    ${vivas.length ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sec" id="hc-pdf">PDF de todas las notas (${vivas.length})</button>${pend.length ? `<button class="btn ghost" id="hc-pdfp">PDF solo sin facturar (${pend.length})</button>` : ''}</div>` : ''}
     <div class="grid g2" style="margin:12px 0"><div class="kpi"><div class="l">Sin facturar</div><div class="v">${money0(sum(pend))}</div><div class="s">${pend.length} ${pend.length === 1 ? "nota" : "notas"}</div></div>
       <div class="kpi"><div class="l">Ya facturado</div><div class="v">${money0(sum(fac))}</div><div class="s">${fac.length} ${fac.length === 1 ? "nota" : "notas"}</div></div></div>
     <div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Fecha</th><th>Nota</th><th>Pago</th><th class="n">Total</th><th>Factura</th><th>Nota</th></tr></thead><tbody>
@@ -1849,6 +1850,9 @@ async function historialCliente(c, desde, hasta) {
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-close>Cerrar</button></div>`,
   (box, close) => {
     box.querySelector('#hc-ver').onclick = () => { close(); historialCliente(c, box.querySelector('#hc-d').value, box.querySelector('#hc-h').value); };
+    const pdfDe = (lst, b) => busy(b, () => paqueteNotasPDF(c, lst.map(v => ({ v, en: entDe(v.id) })), desde, hasta));
+    const bp = box.querySelector('#hc-pdf'); if (bp) bp.onclick = () => pdfDe(vivas, bp);
+    const bpp = box.querySelector('#hc-pdfp'); if (bpp) bpp.onclick = () => pdfDe(pend, bpp);
     box.querySelectorAll('[data-hn]').forEach(b => b.onclick = () => busy(b, async () => { const id = Number(b.dataset.hn), en = entDe(id); await (en ? mostrarNotaEntrega(en.id) : mostrarNotaVenta(id)); }));
     box.querySelectorAll('[data-cp]').forEach(a => a.onclick = ev => { ev.preventDefault();
       const v = vivas.find(x => x.id == a.dataset.cp); close();
@@ -1874,4 +1878,49 @@ async function historialCliente(c, desde, hasta) {
       if (e2) throw e2; close(); toast(`${ids.length} notas marcadas como facturadas`, 'ok'); historialCliente(c, desde, hasta);
     });
   });
+}
+
+
+/* ---------- Paquete de notas en un solo PDF (portada con resumen + una nota por página) ---------- */
+async function paqueteNotasPDF(c, items, desde, hasta) {
+  if (!items.length) throw new Error('No hay notas en el periodo');
+  if (!window.jspdf) await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el generador de PDF. Revisa el internet.')); document.head.appendChild(s); });
+  const { jsPDF } = window.jspdf;
+  const dia = t => new Date(t).toLocaleDateString('es-MX', { timeZone: CFG.ZONA, day: '2-digit', month: 'short', year: 'numeric' });
+  const W = 100; // mm de ancho de cada página de nota
+  const pdf = new jsPDF({ unit: 'mm', format: 'letter' });
+  // portada
+  let y = 20; const tot = items.reduce((x, it) => x + num(it.v.total), 0);
+  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(18); pdf.text('Agua Inmaculada · Real del Valle', 15, y); y += 10;
+  pdf.setFontSize(14); pdf.text(`Notas de ${c.nombre}`, 15, y); y += 8;
+  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(11);
+  pdf.text(`Periodo: ${dia(desde + 'T12:00:00')} al ${dia(hasta + 'T12:00:00')}`, 15, y); y += 6;
+  if (c.rfc) { pdf.text(`RFC: ${c.rfc}`, 15, y); y += 6; }
+  pdf.text(`${items.length} notas · Total ${money(tot)}`, 15, y); y += 10;
+  pdf.setFont('helvetica', 'bold'); pdf.text('Fecha', 15, y); pdf.text('Nota', 60, y); pdf.text('Pago', 95, y); pdf.text('Factura', 130, y); pdf.text('Total', 200, y, { align: 'right' }); y += 2;
+  pdf.line(15, y, 200, y); y += 5; pdf.setFont('helvetica', 'normal');
+  for (const it of items) {
+    if (y > 260) { pdf.addPage(); y = 20; }
+    pdf.text(dia(it.v.fecha), 15, y); pdf.text('#' + it.v.id + (it.en ? ' entrega' : ''), 60, y); pdf.text(String(it.v.forma_pago || ''), 95, y);
+    pdf.text(it.v.facturada ? String(it.v.folio_factura || 'Sí').slice(0, 14) : 'Pendiente', 130, y); pdf.text(money(it.v.total), 200, y, { align: 'right' }); y += 6;
+  }
+  pdf.line(15, y, 200, y); y += 6; pdf.setFont('helvetica', 'bold'); pdf.text('Total', 15, y); pdf.text(money(tot), 200, y, { align: 'right' });
+  // una nota por página
+  for (let i = 0; i < items.length; i++) {
+    toast(`Armando nota ${i + 1} de ${items.length}…`);
+    const it = items[i];
+    const d = it.en ? await datosEntrega(it.en.id) : await datosVenta(it.v.id);
+    const cv = await canvasNota(d);
+    const h = W * cv.height / cv.width;
+    pdf.addPage([W + 10, h + 10], h + 10 > W + 10 ? 'p' : 'l');
+    pdf.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', 5, 5, W, h);
+  }
+  const nombre = `Notas_${(c.nombre || 'cliente').normalize('NFD').replace(/[^\w]+/g, '_')}_${desde}_a_${hasta}.pdf`;
+  const blob = pdf.output('blob'), file = new File([blob], nombre, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Notas ' + c.nombre }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast('PDF descargado. Adjúntalo en WhatsApp o correo.', 'ok');
 }
