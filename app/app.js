@@ -841,7 +841,7 @@ const VISTAS_DUENO = {
     <div class="grid g4" style="margin-bottom:16px">
       <div class="kpi"><div class="l">Total que movió Javier</div><div class="v">${money0(tot(T))}</div><div class="s">${fmtN(T.garr)} garrafones · ${fmtN(T.n)} entregas</div></div>
       <div class="kpi"><div class="l">Efectivo / Transferencia</div><div class="v" style="font-size:20px">${money0(T.efectivo)} / ${money0(T.transferencia)}</div><div class="s">Crédito empresas ${money0(T.credito)}</div></div>
-      <div class="kpi"><div class="l">Debe pagar en caja</div><div class="v" style="font-size:20px">${saldo ? `${money0(num(saldo.efectivo.cobrado) - num(saldo.efectivo.pagado))} / ${money0(num(saldo.transferencia.cobrado) - num(saldo.transferencia.pagado))}` : '—'}</div><div class="s">Efectivo / Transferencia · pendiente ahorita</div></div>
+      <div class="kpi"><div class="l">Debe pagar en caja</div><div class="v" style="font-size:20px">${saldo ? `${money0(num(saldo.efectivo.cobrado) - num(saldo.efectivo.pagado))} / ${money0(num(saldo.transferencia.cobrado) - num(saldo.transferencia.pagado))}` : '—'}</div><div class="s">Efectivo / Transferencia · pendiente ahorita</div>${saldo ? ['efectivo', 'transferencia'].filter(f => num(saldo[f].cobrado) - num(saldo[f].pagado) >= 1).map(f => `<button class="btn sm sec" data-rj="${f}" style="margin-top:6px">Me lo dio a mí (${f === 'efectivo' ? 'efectivo' : 'transf.'})</button>`).join(' ') : ''}</div>
       <div class="kpi"><div class="l">Prospección</div><div class="v">${fmtN(visitas)}</div><div class="s">visitas · ${fmtN(R.n)} ventas agregadas (${fmtN(R.garr)} garrafones)</div></div></div>
     <div class="card" style="margin-bottom:16px"><h2>Corte de Javier</h2><div class="tw"><table>
       <thead><tr><th></th><th class="n">Efectivo</th><th class="n">Transferencia</th><th class="n">Crédito</th><th class="n">Total</th><th class="n">Garrafones</th></tr></thead><tbody>
@@ -854,6 +854,11 @@ const VISTAS_DUENO = {
       <div class="tw"><table><thead><tr><th>Hora</th><th>Tipo</th><th>Cliente / lugar</th><th class="n">Garrafones</th><th>Pago</th><th class="n">Total</th></tr></thead><tbody>
       ${lista.map(r => `<tr${r.x ? ' style="opacity:.5"' : ''}><td>${fmtFecha(r.f)}</td><td><span class="tag${r.t === 'Empresa' ? ' inf' : r.t === 'En ruta' ? ' warn' : ''}">${r.t}</span></td><td>${r.n}${r.x ? ' <span class="tag bad">Cancelada</span>' : ''}</td><td class="n">${fmtN(r.g)}</td><td>${esc(r.fp)}</td><td class="n">${money(r.m)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin entregas en el periodo</td></tr>'}
       </tbody></table></div></div>`;
+    main.querySelectorAll('[data-rj]').forEach(b => b.onclick = async () => {
+      const f = b.dataset.rj, m = num(saldo[f].cobrado) - num(saldo[f].pagado);
+      if (!(await confirmar(`¿Javier te entregó a ti <b>${money0(m)}</b> de ${f}? Deja de aparecer como deuda en caja y no entra al corte de ventanilla.`, 'Sí, me lo dio'))) return;
+      await busy(b, async () => { const { error: er } = await sb.rpc('recibir_pago_javier', { p_forma: f }); if (er) throw er; toast('Pago de Javier registrado', 'ok'); VISTAS_DUENO.javierD(main); });
+    });
   },
 
   /* ---------- RESUMEN ---------- */
