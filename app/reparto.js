@@ -542,7 +542,7 @@ async function vistaPedidos(main) {
       ${(ps || []).map(p => `<tr><td><span class="mut small">#${p.id}${fila[p.id] ? ` · <b>${fila[p.id]}º en la fila</b>` : ''}</span><br><b>${esc(p.nombre)}</b><br><span class="mut small">${esc(p.domicilio)}</span></td>
         <td>${esc(txtMarcas(p))}<br><span class="mut small">${fmtHora(p.creado_en)} · ${esc(p.forma_pago)}${p.origen === 'cliente' ? ' · <b>pidió en línea</b>' : ''}</span>${p.notas ? `<br><span class="mut small">${esc(p.notas)}</span>` : ''}</td>
         <td>${tag(p.estado)}${p.estado === 'entregado' ? `<br><span class="mut small">${fmtHora(p.entregado_en)} · ${money(p.monto_cobrado)} ${esc(p.forma_pago_real)}</span>` : ''}</td>
-        <td>${p.revisar ? `<span class="tag bad">Revisar</span><br><button class="btn sm" data-rev="${p.id}" style="margin:4px 0">${p.cliente_id ? 'Revisado' : 'Guardar cliente'}</button><br>` : ''}${p.estado === 'pendiente' && p.forma_pago === 'transferencia' ? (p.pago_confirmado_en ? `<span class="tag ok">✓ Pagado ${fmtHora(p.pago_confirmado_en)}</span><br><button class="btn sm ghost" data-pagoun="${p.id}" style="margin:4px 0">Deshacer</button><br>` : `<button class="btn sm ok" data-pago="${p.id}" style="margin:4px 0">Pago recibido</button><br>`) : ''}${p.estado !== 'cancelado' ? `<button class="btn sm sec" data-edp="${p.id}" style="margin:0 4px 4px 0">Editar</button>` : ''}${p.estado === 'pendiente' ? `<button class="btn sm ghost" data-can="${p.id}">Cancelar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Sin pedidos hoy</td></tr>'}
+        <td>${p.revisar ? `<span class="tag bad">Revisar</span><br><button class="btn sm" data-rev="${p.id}" style="margin:4px 0">${p.cliente_id ? 'Revisado' : 'Guardar cliente'}</button><br>` : ''}${p.estado === 'pendiente' && p.forma_pago === 'transferencia' ? (p.pago_confirmado_en ? `<span class="tag ok">✓ Pagado ${fmtHora(p.pago_confirmado_en)}</span><br><button class="btn sm ghost" data-pagoun="${p.id}" style="margin:4px 0">Deshacer</button><br>` : `<button class="btn sm ok" data-pago="${p.id}" style="margin:4px 0">Pago recibido</button><br>`) : ''}${p.estado !== 'cancelado' ? `<button class="btn sm sec" data-edp="${p.id}" style="margin:0 4px 4px 0">Editar</button>${S.perfil.rol === 'dueno' && p.estado === 'pendiente' ? `<button class="btn sm ok" data-ejv="${p.id}" style="margin:0 4px 4px 0">Entregó Javier</button>` : ''}` : ''}${p.estado === 'pendiente' ? `<button class="btn sm ghost" data-can="${p.id}">Cancelar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Sin pedidos hoy</td></tr>'}
     </tbody></table></div>
     <div class="alert inf" style="margin-top:12px">Liga para que tus clientes pidan solos:<br><b id="pd-liga">${esc(new URL('pedir.html', location.href).href)}</b>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="pd-copiar">Copiar liga</button></div></div></div>
@@ -653,6 +653,22 @@ async function vistaPedidos(main) {
   if (bz('pz-hoy')) bz('pz-hoy').onclick = e => busy(e.currentTarget, async () => { if (await confirmar('¿Pausar los pedidos en línea <b>solo por hoy</b>? Mañana se reactivan solos.', 'Pausar hoy')) await ponPausa(hoy, 'Pedidos en línea pausados por hoy'); });
   if (bz('pz-siempre')) bz('pz-siempre').onclick = e => busy(e.currentTarget, async () => { if (await confirmar('¿Pausar los pedidos en línea <b>hasta que los reactives</b>?', 'Pausar')) await ponPausa('siempre', 'Pedidos en línea pausados'); });
   if (bz('pz-on')) bz('pz-on').onclick = e => busy(e.currentTarget, () => ponPausa('', 'Pedidos en línea reactivados'));
+  main.querySelectorAll('[data-ejv]').forEach(b => b.onclick = () => {
+    const p = (ps || []).find(x => x.id == b.dataset.ejv);
+    modal(`<h2>Entregó Javier</h2><p class="mut">#${p.id} · ${esc(p.nombre || '')} · ${esc(txtMarcas(p))}</p>
+      <div class="field"><label>Garrafones entregados</label><input type="number" id="ej-q" inputmode="numeric" value="${num(p.cantidad)}"></div>
+      <div class="field"><label>Cómo pagó</label><div class="row" style="gap:8px">${['efectivo', 'transferencia'].map(f => `<button class="btn ${f === (p.forma_pago === 'transferencia' ? 'transferencia' : 'efectivo') ? '' : 'ghost'}" data-ejf="${f}">${f === 'efectivo' ? 'Efectivo' : 'Transferencia'}</button>`).join('')}</div></div>
+      <p class="mut small">Queda a nombre de Javier: le aparece en "Pagar en caja" y a Yara en su pestaña Javier.</p>
+      <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn ok" id="ej-b">Marcar entregado</button></div>`, (box, close) => {
+      let fp = p.forma_pago === 'transferencia' ? 'transferencia' : 'efectivo';
+      box.querySelectorAll('[data-ejf]').forEach(x => x.onclick = () => { fp = x.dataset.ejf; box.querySelectorAll('[data-ejf]').forEach(y => y.classList.toggle('ghost', y !== x)); });
+      box.querySelector('#ej-b').onclick = e => busy(e.currentTarget, async () => {
+        const q = num(box.querySelector('#ej-q').value); if (!(q >= 1)) throw new Error('Escribe los garrafones');
+        const { error: er } = await sb.rpc('entregar_pedido_por', { p_pedido_id: p.id, p_cantidad: q, p_forma_pago: fp });
+        if (er) throw er; close(); toast('Entregado a nombre de Javier', 'ok'); vistaPedidos(main);
+      });
+    });
+  });
   const bwa = document.getElementById('pd-wa');
   if (bwa) bwa.onclick = async () => {
     const pend = (ps || []).filter(p => p.estado === 'pendiente').sort((a, b) => String(a.creado_en).localeCompare(String(b.creado_en)));
