@@ -1123,6 +1123,16 @@ function conservarScroll(fn) {
 for (const V of [VISTAS_DUENO, VISTAS_PLANTA, VISTAS_REPARTO])
   for (const k of Object.keys(V)) if (typeof V[k] === 'function') V[k] = conservarScroll(V[k]);
 vistaPedidos = conservarScroll(vistaPedidos);
+/* También al redibujar toda la pantalla (render): se guarda la altura antes de borrar el contenido */
+function guardaScrollApp(fn) {
+  return async function (...a) {
+    const nav = S._nav, y = nav ? 0 : window.scrollY, app = (typeof $app !== 'undefined' && $app) || document.body;
+    if (!nav && app.style) app.style.minHeight = app.offsetHeight + 'px';
+    try { return await fn.apply(this, a); }
+    finally { if (app.style) app.style.minHeight = ''; if (!nav && y) requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); }); }
+  };
+}
+render = guardaScrollApp(render); renderPlanta = guardaScrollApp(renderPlanta); renderReparto = guardaScrollApp(renderReparto);
 
 /* ---------------- inicio ---------------- */
 boot();
