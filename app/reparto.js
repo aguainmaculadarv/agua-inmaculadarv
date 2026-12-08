@@ -129,11 +129,11 @@ async function renderReparto() {
   if (!S.turno) return vistaAbrirReparto(shell(panel));
   const t = S.turno.tipo;
   const tabs = (t === 'camioneta'
-    ? [['r_entregar', 'Entregar'], ['r_ruta', 'Agregar venta'], ['r_pagar', 'Pagar en caja'], ['r_recargar', 'Cargar más'], ['r_cerrar', 'Cerrar turno']]
+    ? [['r_entregar', 'Empresas'], ['r_pedidos', 'Pedidos'], ['r_ruta', 'Agregar venta'], ['r_pagar', 'Pagar en caja'], ['r_recargar', 'Cargar más'], ['r_cerrar', 'Cerrar turno']]
     : [['r_pedidos', 'Pedidos'], ['r_ruta', 'Agregar venta'], ['r_pagar', 'Pagar en caja'], ['r_cerrar', 'Cerrar turno']]).concat(panel || []);
   if (!tabs.some(x => x[0] === S.tab) || S.tab === '_panel') S.tab = tabs[0][0];
   const main = shell(tabs);
-  if (t === 'moto') escucharPedidos();
+  escucharPedidos();
   return VISTAS_REPARTO[S.tab](main);
 }
 
@@ -178,7 +178,7 @@ async function resumenCarga() {
     sb.from('pedidos').select('entregado_cantidad').eq('turno_id', S.turno.id).eq('estado', 'entregado')
   ]);
   const cargados = (cg || []).reduce((s, x) => s + x.garrafones, 0);
-  const entregados = S.turno.tipo === 'camioneta' ? (en || []).reduce((s, x) => s + x.llenos + num(x.nuevos), 0) : (pe || []).reduce((s, x) => s + num(x.entregado_cantidad), 0);
+  const entregados = (S.turno.tipo === 'camioneta' ? (en || []).reduce((s, x) => s + x.llenos + num(x.nuevos), 0) : 0) + (pe || []).reduce((s, x) => s + num(x.entregado_cantidad), 0);
   const vacios = (en || []).reduce((s, x) => s + x.vacios, 0);
   return { cargados, entregados, vacios, quedan: cargados - entregados };
 }
