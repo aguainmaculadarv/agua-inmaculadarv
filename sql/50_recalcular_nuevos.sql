@@ -9,3 +9,4 @@ update public.pedidos set marcas = marcas
 
 select id, nombre, cantidad, nuevos, precio_nuevo, estado, monto_cobrado
   from pedidos where marcas ? 'Agua Inmaculada nuevo' order by id desc limit 10;
+-- reenvío 09-dic
