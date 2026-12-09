@@ -1101,8 +1101,10 @@ const VISTAS_DUENO = {
     }
     for (const pd of dom.lista) {
       const q = num(pd.entregado_cantidad), a = Math.min(num(pd.alcalina), q), am = a * num(pd.precio_alcalina);
-      if (q - a > 0) { const r = fila('Relleno garrafón').dom; r[0] += q - a; r[1] += num(pd.monto_cobrado) - am; }
+      const n = Math.min(num(pd.nuevos), q - a), nm = n * num(pd.precio_nuevo ?? 150);
+      if (q - a - n > 0) { const r = fila('Relleno garrafón').dom; r[0] += q - a - n; r[1] += num(pd.monto_cobrado) - am - nm; }
       if (a > 0) { const r = fila('Agua alcalina').dom; r[0] += a; r[1] += am; }
+      if (n > 0) { const r = fila('Garrafón nuevo').dom; r[0] += n; r[1] += nm; }
     }
     const prodRows = Object.values(pp).map(r => ({ ...r, q: r.planta[0] + r.emp[0] + r.dom[0], m: r.planta[1] + r.emp[1] + r.dom[1] })).sort((a, b) => b.m - a.m);
     const celda = x => x[0] ? `${fmtN(x[0])}<br><span class="mut small">${money0(x[1])}</span>` : '<span class="mut">—</span>';

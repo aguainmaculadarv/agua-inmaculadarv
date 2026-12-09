@@ -481,7 +481,9 @@ const txtMarcas = p => p.marcas && Object.keys(p.marcas).length
   : `${fmtN(p.cantidad)} ${S.productos.find(x => x.id === p.producto_id)?.nombre || 'garrafones'}`;
 const soloDig = t => String(t || '').replace(/\D/g, '');
 // total del pedido: la alcalina va a su precio; si se entregan menos, se descuenta primero de purificada
-const totalPedido = (p, q = p.cantidad) => { const a = Math.min(num(p.alcalina), num(q)); return (num(q) - a) * num(p.precio_unitario) + a * num(p.precio_alcalina ?? p.precio_unitario); };
+const NUEVO_K = 'Agua Inmaculada nuevo';
+const totalPedido = (p, q = p.cantidad) => { q = num(q); const a = Math.min(num(p.alcalina), q), n = Math.min(num(p.nuevos ?? (p.marcas || {})[NUEVO_K]), q - a);
+  return (q - a - n) * num(p.precio_unitario) + a * num(p.precio_alcalina ?? p.precio_unitario) + n * num(p.precio_nuevo ?? 150); };
 
 async function vistaPedidos(main) {
   await cargarCatalogos();
@@ -493,8 +495,10 @@ async function vistaPedidos(main) {
   const precio = num(rel?.precio_domicilio ?? rel?.precio);
   const alcP = S.productos.find(p => p.nombre === 'Agua alcalina' && p.activo !== false);
   const precioAlc = alcP ? num(alcP.precio_domicilio ?? alcP.precio) : 0;
-  const KEYS = [...MARCAS, ...(precioAlc ? MARCAS.map(m => m + ' alcalina') : [])];
-  const prDe = k => k.endsWith(' alcalina') ? precioAlc : precio;
+  const gnP = S.productos.find(p => p.nombre === 'Garrafón nuevo' && p.activo !== false);
+  const precioNue = gnP ? num(gnP.precio_domicilio ?? gnP.precio) : 0;
+  const KEYS = [...MARCAS, ...(precioAlc ? MARCAS.map(m => m + ' alcalina') : []), ...(precioNue ? [NUEVO_K] : [])];
+  const prDe = k => k === NUEVO_K ? precioNue : k.endsWith(' alcalina') ? precioAlc : precio;
   const idq = k => 'pd-q-' + k.replace(/\s+/g, '_');
   const filaQ = (k, n) => `<div class="cart-line"><span class="n">${n}</span><button class="qb" data-mm="${k}">−</button><b id="${idq(k)}" style="min-width:28px;text-align:center">0</b><button class="qb" data-mp="${k}">+</button></div>`;
   const tag = e => e === 'pendiente' ? '<span class="tag warn">Pendiente</span>' : e === 'entregado' ? '<span class="tag ok">Entregado</span>' : '<span class="tag bad">Cancelado</span>';
@@ -525,7 +529,8 @@ async function vistaPedidos(main) {
       <div id="pd-ult"></div>
       <div class="field"><label>Garrafones por marca</label>
         <div id="pd-marcas"><div class="mut small">Purificada · ${money(precio)}</div>${MARCAS.map(m => filaQ(m, m)).join('')}
-          ${precioAlc ? `<div class="mut small" style="margin-top:10px">Alcalina · ${money(precioAlc)} (marca del garrafón)</div>${MARCAS.map(m => filaQ(m + ' alcalina', m + ' alcalina')).join('')}` : ''}</div></div>
+          ${precioAlc ? `<div class="mut small" style="margin-top:10px">Alcalina · ${money(precioAlc)} (marca del garrafón)</div>${MARCAS.map(m => filaQ(m + ' alcalina', m + ' alcalina')).join('')}` : ''}
+          ${precioNue ? `<div class="mut small" style="margin-top:10px">Garrafón nuevo Agua Inmaculada (lleno) · ${money(precioNue)}</div>${filaQ(NUEVO_K, 'Garrafón nuevo')}` : ''}</div></div>
       <div class="total"><span id="pd-tq">0 garrafones</span><span id="pd-tt">$0.00</span></div>
       <div class="grid g2">
         <div class="field"><label>Nombre</label><input type="text" id="pd-n"></div>
@@ -607,7 +612,7 @@ async function vistaPedidos(main) {
     const p = (ps || []).find(x => x.id == b.dataset.edp); if (!p) return;
     const pend = p.estado === 'pendiente';
     const alcP = S.productos.find(x => x.nombre === 'Agua alcalina' && x.activo !== false);
-    const KEYS = [...MARCAS, ...(alcP || Object.keys(p.marcas || {}).some(k => k.endsWith(' alcalina')) ? MARCAS.map(m => m + ' alcalina') : [])];
+    const KEYS = [...MARCAS, ...(alcP || Object.keys(p.marcas || {}).some(k => k.endsWith(' alcalina')) ? MARCAS.map(m => m + ' alcalina') : []), ...(S.productos.some(x => x.nombre === 'Garrafón nuevo' && x.activo !== false) || (p.marcas || {})[NUEVO_K] ? [NUEVO_K] : [])];
     const q = Object.fromEntries(KEYS.map(k => [k, num((p.marcas || {})[k])]));
     if (pend && !p.marcas) q[MARCAS[0]] = num(p.cantidad);
     let fp = pend ? p.forma_pago : (p.forma_pago_real || p.forma_pago);
