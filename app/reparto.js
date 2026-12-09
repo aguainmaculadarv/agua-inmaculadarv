@@ -482,7 +482,7 @@ const txtMarcas = p => p.marcas && Object.keys(p.marcas).length
 const soloDig = t => String(t || '').replace(/\D/g, '');
 // total del pedido: la alcalina va a su precio; si se entregan menos, se descuenta primero de purificada
 const NUEVO_K = 'Agua Inmaculada nuevo';
-const totalPedido = (p, q = p.cantidad) => { q = num(q); const a = Math.min(num(p.alcalina), q), n = Math.min(num(p.nuevos ?? (p.marcas || {})[NUEVO_K]), q - a);
+const totalPedido = (p, q = p.cantidad) => { q = num(q); const a = Math.min(num(p.alcalina), q), n = Math.min(Math.max(num(p.nuevos), num((p.marcas || {})[NUEVO_K])), q - a);
   return (q - a - n) * num(p.precio_unitario) + a * num(p.precio_alcalina ?? p.precio_unitario) + n * num(p.precio_nuevo ?? 150); };
 
 async function vistaPedidos(main) {
