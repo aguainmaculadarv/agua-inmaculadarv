@@ -1,12 +1,13 @@
 // Service worker mínimo: permite instalar la app. Siempre busca la versión más nueva en línea.
-const CACHE = 'ai-v58';
+const CACHE = 'ai-v59';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(r => {
+    // siempre revisa con el servidor (sin usar la caché del navegador); sin internet usa la copia guardada
+    fetch(e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(e.request, { cache: 'no-cache' })).then(r => {
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;

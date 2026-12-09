@@ -118,11 +118,11 @@ tr.click{cursor:pointer} tr.click:hover{background:var(--teal-l)}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
-<script src="reparto.js"></script>
+<script src="config.js?v=59"></script>
+<script src="app.js?v=59"></script>
+<script src="reparto.js?v=59"></script>
 <script>
-if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(()=>{}); }
 </script>
 </body>
 </html>
