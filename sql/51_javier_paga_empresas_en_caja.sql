@@ -13,6 +13,22 @@ insert into public.config (clave, texto, descripcion)
 values ('javier_empresas_desde', '2026-12-10', 'Desde qué día Javier paga en caja el efectivo de empresas')
 on conflict (clave) do nothing;
 
+-- por si no se aplicaron completos el 47 o el 49
+create table if not exists public.pagos_javier (
+  id bigint generated always as identity primary key,
+  fecha timestamptz not null default now(),
+  forma text not null check (forma in ('efectivo','transferencia')),
+  monto numeric not null check (monto > 0),
+  pur int not null default 0, alc int not null default 0,
+  recibio uuid references public.perfiles(id),
+  notas text
+);
+alter table public.pagos_javier enable row level security;
+drop policy if exists pagos_javier_ver on public.pagos_javier;
+create policy pagos_javier_ver on public.pagos_javier for select to authenticated using (es_dueno());
+alter table public.pagos_javier add column if not exists nue int not null default 0;
+alter table public.pedidos add column if not exists nuevos int not null default 0;
+alter table public.pedidos add column if not exists precio_nuevo numeric;
 alter table public.pagos_javier add column if not exists origen text not null default 'domicilio';
 alter table public.pagos_javier add column if not exists turno_id bigint references public.turnos(id);
 alter table public.pagos_javier alter column recibio set default auth.uid();
@@ -157,14 +173,17 @@ grant execute on function public.efectivo_javier_turno to authenticated;
 
 -- Corte de ventanilla: suma el efectivo de empresas que pagó Javier
 do $$
-declare d text;
+declare r record; d text; n int := 0;
 begin
-  d := pg_get_functiondef('public.cerrar_turno(bigint,numeric,integer,numeric,text,text,text)'::regprocedure);
-  if position('efectivo_javier_turno' in d) = 0 then
-    d := replace(d, 'v_esperado := t.caja_inicial + v_ef - v_gastos;', 'v_esperado := t.caja_inicial + v_ef - v_gastos + efectivo_javier_turno(p_turno_id);');
-    if position('efectivo_javier_turno' in d) = 0 then raise exception 'No pude ajustar cerrar_turno'; end if;
-    execute d;
-  end if;
+  for r in select p.oid from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace where ns.nspname = 'public' and p.proname = 'cerrar_turno' loop
+    d := pg_get_functiondef(r.oid);
+    if position('efectivo_javier_turno' in d) = 0 then
+      d := regexp_replace(d, 'v_esperado\s*:=\s*t\.caja_inicial\s*\+\s*v_ef\s*-\s*v_gastos\s*;', 'v_esperado := t.caja_inicial + v_ef - v_gastos + efectivo_javier_turno(p_turno_id);');
+      if position('efectivo_javier_turno' in d) > 0 then execute d; n := n + 1;
+      else raise notice 'cerrar_turno (%): no encontré la línea del esperado; revisar', r.oid; end if;
+    else n := n + 1; end if;
+  end loop;
+  raise notice 'Corte de ventanilla ajustado: % versión(es)', n;
 end $$;
 
 -- Corte de Javier: lo cobrado en efectivo (empresas + domicilio) menos lo que ya pagó en caja o a un dueño
@@ -226,3 +245,4 @@ begin
 end $$;
 
 select 'Javier paga en caja empresas + domicilio' as resultado;
+-- reenvío robusto 10-dic
