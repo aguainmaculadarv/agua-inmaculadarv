@@ -56,11 +56,18 @@ function confirmar(texto, okTxt = 'Sí, continuar', cancelTxt = 'Cancelar') {
   });
 }
 /* Tarjeta de lo que Javier debe pagar en planta (la usan ventanilla y Javier, con los mismos números) */
+// Lo que Javier debe en caja: domicilio + (en efectivo) lo cobrado en efectivo a empresas
+function debeJavier(s, f) {
+  const dom = Math.max(num(s?.[f]?.cobrado) - num(s?.[f]?.pagado), 0);
+  const emp = f === 'efectivo' && s?.empresas ? Math.max(num(s.empresas.cobrado) - num(s.empresas.pagado), 0) : 0;
+  return { dom, emp, total: dom + emp };
+}
 function cajaJavier(s, f, titulo, btn) {
-  const x = s[f]; const debe = num(x.cobrado) - num(x.pagado);
-  const pur = Math.max(num(x.pur), 0), alc = Math.max(num(x.alc), 0), garr = pur + alc;
-  const pu = garr && !alc ? Math.round(debe / garr) : null;
-  const det = garr ? `${garr} ${garr === 1 ? 'garrafón' : 'garrafones'}${pu ? ` de ${money0(pu)}` : ''}${alc ? ` (${alc} alcalina)` : ''}` : '';
+  const x = s[f], d = debeJavier(s, f), debe = d.total;
+  const pur = Math.max(num(x.pur), 0), alc = Math.max(num(x.alc), 0), nue = Math.max(num(x.nue), 0), garr = pur + alc + nue;
+  const pu = garr && !alc && !nue && !d.emp ? Math.round(d.dom / garr) : null;
+  const det = [d.dom >= 1 && garr ? `Real del Valle ${money0(d.dom)}: ${garr} ${garr === 1 ? 'garrafón' : 'garrafones'}${pu ? ` de ${money0(pu)}` : ''}${alc ? ` (${alc} alcalina)` : ''}${nue ? ` (${nue} nuevo${nue === 1 ? '' : 's'})` : ''}` : '',
+    d.emp >= 1 ? `Empresas en efectivo ${money0(d.emp)}` : ''].filter(Boolean).join('<br>');
   return `<div class="card" style="text-align:center">
     <h2>${titulo}</h2>
     ${debe >= 1 ? `<div style="font-size:44px;font-weight:800;margin:6px 0">${money0(debe)}</div>
@@ -192,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v61</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v62</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -578,7 +585,7 @@ const VISTAS_PLANTA = {
     if (error) { main.innerHTML = `<div class="card"><p>${esc(errMsg(error))}</p></div>`; return; }
     const caja = (f, titulo, btn) => cajaJavier(s, f, titulo, btn);
     main.innerHTML = `<div class="card" style="margin-bottom:16px"><h2>Javier · domicilio</h2>
-      <p class="mut">Lo que Javier entregó y marcó en la app, menos lo que ya pagó aquí. Cóbrale antes de que cierre su turno.</p></div>
+      <p class="mut">Efectivo: lo de Real del Valle más lo que cobró en efectivo a empresas. Transferencias: solo Real del Valle. Menos lo que ya pagó aquí. Cóbrale antes de que cierre su turno.</p></div>
       <div class="grid g2">${caja('efectivo', 'Efectivo que debe entregar', 'Cobrar efectivo')}${caja('transferencia', 'Transferencias', 'Registrar transferencias')}</div>
       <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn ghost" id="cj-r">Actualizar</button></div>`;
     document.getElementById('cj-r').onclick = () => VISTAS_PLANTA.javier(main);
@@ -593,6 +600,7 @@ const VISTAS_PLANTA = {
         toast('Pago de Javier registrado', 'ok');
         await VISTAS_PLANTA.javier(main);
         if (r?.venta_id) await mostrarTicket(r.venta_id, f === 'efectivo');
+        else if (r?.empresas) toast(`Efectivo de empresas recibido: ${money0(r.empresas)}`, 'ok');
       });
     });
   },
@@ -623,7 +631,8 @@ const VISTAS_PLANTA = {
         sb.from('ventas').select('total').eq('turno_id', S.turno.id).eq('forma_pago', 'efectivo').eq('cancelada', false),
         sb.from('gastos').select('monto').eq('turno_id', S.turno.id).eq('pagado_de_caja', true)]);
       if (vr.error) throw vr.error; if (gr.error) throw gr.error;
-      const esperado = num(S.turno.caja_inicial) + vr.data.reduce((x, v) => x + num(v.total), 0) - gr.data.reduce((x, g) => x + num(g.monto), 0);
+      const { data: efJ } = await sb.rpc('efectivo_javier_turno', { p_turno_id: S.turno.id });
+      const esperado = num(S.turno.caja_inicial) + vr.data.reduce((x, v) => x + num(v.total), 0) - gr.data.reduce((x, g) => x + num(g.monto), 0) + num(efJ);
       const dif = Math.round((ef - esperado) * 100) / 100;
       if (S.primerConteo?.turno !== S.turno.id) S.primerConteo = { turno: S.turno.id, ef };
       const primero = S.primerConteo.ef;
@@ -841,11 +850,11 @@ const VISTAS_DUENO = {
     <div class="grid g4" style="margin-bottom:16px">
       <div class="kpi"><div class="l">Total que movió Javier</div><div class="v">${money0(tot(T))}</div><div class="s">${fmtN(T.garr)} garrafones · ${fmtN(T.n)} entregas</div></div>
       <div class="kpi"><div class="l">Efectivo / Transferencia</div><div class="v" style="font-size:20px">${money0(T.efectivo)} / ${money0(T.transferencia)}</div><div class="s">Crédito empresas ${money0(T.credito)}</div></div>
-      <div class="kpi"><div class="l">Debe pagar en caja</div><div class="v" style="font-size:20px">${saldo ? `${money0(num(saldo.efectivo.cobrado) - num(saldo.efectivo.pagado))} / ${money0(num(saldo.transferencia.cobrado) - num(saldo.transferencia.pagado))}` : '—'}</div><div class="s">Efectivo / Transferencia · pendiente ahorita</div>${saldo ? ['efectivo', 'transferencia'].filter(f => num(saldo[f].cobrado) - num(saldo[f].pagado) >= 1).map(f => `<button class="btn sm sec" data-rj="${f}" style="margin-top:6px">Me lo dio a mí (${f === 'efectivo' ? 'efectivo' : 'transf.'})</button>`).join(' ') : ''}</div>
+      <div class="kpi"><div class="l">Debe pagar en caja</div><div class="v" style="font-size:20px">${saldo ? `${money0(debeJavier(saldo, 'efectivo').total)} / ${money0(debeJavier(saldo, 'transferencia').total)}` : '—'}</div><div class="s">Efectivo / Transferencia · pendiente ahorita</div>${saldo ? ['efectivo', 'transferencia'].filter(f => debeJavier(saldo, f).total >= 1).map(f => `<button class="btn sm sec" data-rj="${f}" style="margin-top:6px">Me lo dio a mí (${f === 'efectivo' ? 'efectivo' : 'transf.'})</button>`).join(' ') : ''}</div>
       <div class="kpi"><div class="l">Prospección</div><div class="v">${fmtN(visitas)}</div><div class="s">visitas · ${fmtN(R.n)} ventas agregadas (${fmtN(R.garr)} garrafones)</div></div></div>
     <div class="card" style="margin-bottom:16px"><h2>Corte de Javier</h2><div class="tw"><table>
       <thead><tr><th></th><th class="n">Efectivo</th><th class="n">Transferencia</th><th class="n">Crédito</th><th class="n">Total</th><th class="n">Garrafones</th></tr></thead><tbody>
-      ${fila('Empresas', `${fmtN(E.n)} entregas · el dinero va directo a ustedes`, E)}
+      ${fila('Empresas', `${fmtN(E.n)} entregas · el efectivo lo paga en caja; crédito y transferencias no`, E)}
       ${fila('Pedidos Real del Valle', `${fmtN(D.n)} pedidos · lo paga en caja`, D, false)}
       ${fila('Ventas que agregó Javier', `${fmtN(R.n)} ventas sin pedido · lo paga en caja`, R, false)}
       ${fila('Total', '', T)}
@@ -855,7 +864,7 @@ const VISTAS_DUENO = {
       ${lista.map(r => `<tr${r.x ? ' style="opacity:.5"' : ''}><td>${fmtFecha(r.f)}</td><td><span class="tag${r.t === 'Empresa' ? ' inf' : r.t === 'En ruta' ? ' warn' : ''}">${r.t}</span></td><td>${r.n}${r.x ? ' <span class="tag bad">Cancelada</span>' : ''}</td><td class="n">${fmtN(r.g)}</td><td>${esc(r.fp)}</td><td class="n">${money(r.m)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin entregas en el periodo</td></tr>'}
       </tbody></table></div></div>`;
     main.querySelectorAll('[data-rj]').forEach(b => b.onclick = async () => {
-      const f = b.dataset.rj, m = num(saldo[f].cobrado) - num(saldo[f].pagado);
+      const f = b.dataset.rj, m = debeJavier(saldo, f).total;
       if (!(await confirmar(`¿Javier te entregó a ti <b>${money0(m)}</b> de ${f}? Deja de aparecer como deuda en caja y no entra al corte de ventanilla.`, 'Sí, me lo dio'))) return;
       await busy(b, async () => { const { error: er } = await sb.rpc('recibir_pago_javier', { p_forma: f }); if (er) throw er; toast('Pago de Javier registrado', 'ok'); VISTAS_DUENO.javierD(main); });
     });
