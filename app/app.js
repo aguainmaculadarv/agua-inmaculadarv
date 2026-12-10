@@ -192,7 +192,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v60</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v61</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -1125,7 +1125,7 @@ const VISTAS_DUENO = {
       <div class="tw"><table><thead><tr><th>Fecha</th><th>Vendió</th><th>Productos</th><th>Cliente</th><th>Pago</th><th class="n">Total</th><th></th></tr></thead><tbody>
       ${data.map(v => `<tr><td>${fmtFecha(v.fecha)}</td><td>${nom(v.usuario_id)}</td><td>${v.venta_detalle.map(d => `${fmtN(d.cantidad)} ${esc(prod(d.producto_id))}`).join(', ')}</td><td>${cli(v.cliente_id)}</td>
         <td>${esc(v.forma_pago)}</td><td class="n">${money(v.total)}</td>
-        <td style="white-space:nowrap"><button class="btn sm sec" data-tkv="${v.id}">${v.firma ? 'Ticket y nota' : 'Ticket'}</button> ${v.cancelada ? `<span class="tag bad" title="${esc(v.motivo_cancelacion)}">Cancelada</span>` : `<button class="btn sm ghost" data-cancel="${v.id}">Cancelar</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin ventas</td></tr>'}
+        <td style="white-space:nowrap"><button class="btn sm sec" data-tkv="${v.id}">${v.firma ? 'Ticket y nota' : 'Ticket'}</button> ${v.cancelada ? `<span class="tag bad" title="${esc(v.motivo_cancelacion)}">Cancelada</span>` : `<button class="btn sm ghost" data-cpv="${v.id}">Cambiar pago</button> <button class="btn sm ghost" data-cancel="${v.id}">Cancelar</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin ventas</td></tr>'}
       </tbody></table></div></div>
     <div class="card"><div class="row"><h2 style="margin:0">Domicilio</h2><span class="sp"></span><span class="tag inf">${fmtN(dom.n)} entregas · ${money(dom.total)}</span></div>
       <div class="tw"><table><thead><tr><th>Entregado</th><th>Cliente</th><th>Garrafones</th><th>Pago</th><th class="n">Total</th></tr></thead><tbody>
@@ -1133,6 +1133,20 @@ const VISTAS_DUENO = {
       </tbody></table></div></div>`;
     per.bind();
     main.querySelectorAll('[data-tkv]').forEach(b => b.onclick = () => mostrarTicket(Number(b.dataset.tkv), false));
+    main.querySelectorAll('[data-cpv]').forEach(b => b.onclick = () => {
+      const v = (data || []).find(x => x.id == b.dataset.cpv) || { id: Number(b.dataset.cpv) };
+      const nom = { efectivo: 'Efectivo', transferencia: 'Transferencia', credito: 'Crédito' };
+      modal(`<h2>Cambiar forma de pago</h2><p class="mut">Venta #${v.id}${v.total != null ? ' · ' + money(v.total) : ''}${v.forma_pago ? ' · hoy: <b>' + esc(nom[v.forma_pago] || v.forma_pago) + '</b>' : ''}</p>
+        <div class="field"><label>Forma de pago correcta</label><select id="cpv-f">${Object.entries(nom).map(([k, t]) => `<option value="${k}" ${k === (v.forma_pago === 'efectivo' ? 'transferencia' : 'efectivo') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label>Motivo</label><input type="text" id="cpv-m" placeholder="ej. Pagó por transferencia, se capturó en efectivo"></div>
+        <p class="mut small">Si el turno ya cerró, su corte se ajusta solo. Queda anotado quién lo cambió.</p>
+        <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn" id="cpv-b">Guardar</button></div>`,
+        (box, close) => box.querySelector('#cpv-b').onclick = e => busy(e.currentTarget, async () => {
+          if (!val('cpv-m')) throw new Error('Escribe el motivo');
+          const { error: er } = await sb.rpc('cambiar_pago_venta', { p_venta_id: v.id, p_forma: val('cpv-f'), p_motivo: val('cpv-m') });
+          if (er) throw er; close(); toast('Forma de pago cambiada', 'ok'); VISTAS_DUENO.ventas(main);
+        }));
+    });
     main.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => modal(`<h2>Cancelar venta #${b.dataset.cancel}</h2>
       <div class="field"><label>Motivo</label><input type="text" id="cv-m" placeholder="ej. Se capturó dos veces"></div>
       <div class="row"><button class="btn ghost" data-close>Regresar</button><span class="sp"></span><button class="btn bad" id="cv-b">Cancelar venta</button></div>`,
