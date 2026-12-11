@@ -290,6 +290,7 @@ const VISTAS_REPARTO = {
     const { data: ps, error } = await sb.from('pedidos').select('*').eq('estado', 'pendiente').order('creado_en');
     if (error) throw error;
     const { data: hechos } = await sb.from('pedidos').select('*').eq('turno_id', S.turno.id).eq('estado', 'entregado').order('entregado_en', { ascending: false });
+    const { data: entsT } = await sb.from('entregas').select('id,fecha,llenos,nuevos,clientes(nombre,domicilio),ventas(total,forma_pago,cancelada)').eq('turno_id', S.turno.id);
     const carga = {};
     (ps || []).forEach(p => { if (p.marcas) Object.entries(p.marcas).forEach(([m, q]) => carga[m] = (carga[m] || 0) + num(q)); else carga['Sin marca'] = (carga['Sin marca'] || 0) + num(p.cantidad); });
     const totPend = (ps || []).reduce((x, p) => x + num(p.cantidad), 0);
@@ -311,9 +312,17 @@ const VISTAS_REPARTO = {
         <a class="btn sm sec" href="${esc(linkMaps(p.domicilio, p.maps_url))}" target="_blank" rel="noopener">Maps</a>
         ${p.telefono ? `<a class="btn sm ghost" href="tel:${esc(p.telefono)}">Llamar</a><a class="btn sm ghost" href="https://wa.me/52${esc(soloDig(p.telefono).slice(-10))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
         <span class="sp"></span><button class="btn sm ok" data-ent="${p.id}">Entregado</button></div></div>`).join('') || '<div class="card empty">No hay pedidos pendientes. Cuando llegue uno nuevo te va a sonar.</div>'}
-    <div class="card"><h3>Entregados en este turno</h3><table><tbody>
-      ${(hechos || []).map(p => `<tr><td>${fmtHora(p.entregado_en)} · ${esc(p.nombre)}<br><span class="mut small">${esc(txtMarcas(p))}</span></td><td>${esc(p.forma_pago_real)}</td><td class="n">${money(p.monto_cobrado)}</td></tr>`).join('') || '<tr><td class="empty">Aún no hay entregas</td></tr>'}
-    </tbody></table></div>`;
+    ${(() => {
+      const lst = [...(hechos || []).map(p => ({ h: p.entregado_en, n: p.nombre, d: p.domicilio, g: txtMarcas({ ...p, cantidad: p.entregado_cantidad }), fp: p.forma_pago_real, m: num(p.monto_cobrado), t: p.origen === 'ruta' ? 'Venta agregada' : 'Domicilio' })),
+        ...(entsT || []).filter(e => !e.ventas?.cancelada).map(e => ({ h: e.fecha, n: e.clientes?.nombre || 'Empresa', d: e.clientes?.domicilio, g: `${num(e.llenos) + num(e.nuevos)} garrafones`, fp: e.ventas?.forma_pago || '', m: num(e.ventas?.total), t: 'Empresa' }))]
+        .sort((a, b) => String(a.h).localeCompare(String(b.h)));
+      const sum = f => lst.filter(x => x.fp === f).reduce((a, x) => a + x.m, 0);
+      const tag = f => f === 'efectivo' ? '<span class="tag ok">Efectivo</span>' : f === 'transferencia' ? '<span class="tag inf">Transferencia</span>' : f === 'credito' ? '<span class="tag warn">Crédito</span>' : esc(f);
+      return `<div class="card"><h3 style="margin-bottom:4px">Entregados en este turno (${lst.length})</h3>
+        <p class="mut small" style="margin:0 0 8px">Para comparar con tu cuaderno. Efectivo <b>${money(sum('efectivo'))}</b> · Transferencia <b>${money(sum('transferencia'))}</b>${sum('credito') ? ` · Crédito <b>${money(sum('credito'))}</b>` : ''}</p>
+        <div class="tw"><table><thead><tr><th>#</th><th>Cliente y dirección</th><th>Pago</th><th class="n">Total</th></tr></thead><tbody>
+        ${lst.map((x, i) => `<tr><td class="mut">${i + 1}<br><span class="small">${fmtHora(x.h)}</span></td><td><b>${esc(x.n || '')}</b><br><span class="small">${esc(x.d || '')}</span><br><span class="mut small">${esc(x.g)} · ${x.t}</span></td><td>${tag(x.fp)}</td><td class="n"><b>${money(x.m)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Aún no hay entregas</td></tr>'}
+        </tbody></table></div></div>`; })()}`;
     pintarAvisos();
     document.getElementById('rp-ref').onclick = () => VISTAS_REPARTO.r_pedidos(main);
     main.querySelectorAll('[data-ent]').forEach(b => b.onclick = () => {
