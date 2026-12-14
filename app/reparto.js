@@ -338,7 +338,8 @@ const VISTAS_REPARTO = {
           box.querySelectorAll('[data-fp]').forEach(x => x.onclick = () => { fp = x.dataset.fp; box.querySelectorAll('[data-fp]').forEach(y => y.classList.toggle('on', y === x)); });
           box.querySelector('#ep-q').oninput = () => box.querySelector('#ep-t').textContent = money(totalPedido(p, nval('ep-q') || 0));
           box.querySelector('#ep-b').onclick = e => busy(e.currentTarget, async () => {
-            const q = nval('ep-q'); if (!q || q <= 0) throw new Error('Escribe la cantidad');
+            const q = nval('ep-q'), soloHielo = !num(p.cantidad) && (num(p.hielo_chico) || num(p.hielo_grande));
+            if (q === null || q < 0 || (!q && !soloHielo)) throw new Error('Escribe la cantidad');
             const { error } = await sb.rpc('entregar_pedido', { p_pedido_id: p.id, p_turno_id: S.turno.id, p_cantidad: q, p_forma_pago: fp });
             if (error) throw error; close(); toast('Entrega registrada', 'ok'); VISTAS_REPARTO.r_pedidos(main);
           });
@@ -492,7 +493,9 @@ const soloDig = t => String(t || '').replace(/\D/g, '');
 // total del pedido: la alcalina va a su precio; si se entregan menos, se descuenta primero de purificada
 const NUEVO_K = 'Agua Inmaculada nuevo';
 const totalPedido = (p, q = p.cantidad) => { q = num(q); const a = Math.min(num(p.alcalina), q), n = Math.min(Math.max(num(p.nuevos), num((p.marcas || {})[NUEVO_K])), q - a);
-  return (q - a - n) * num(p.precio_unitario) + a * num(p.precio_alcalina ?? p.precio_unitario) + n * num(p.precio_nuevo ?? 150); };
+  const mk = p.marcas || {}, hc = Math.max(num(p.hielo_chico), num(mk['Hielo chico'])), hg = Math.max(num(p.hielo_grande), num(mk['Hielo grande']));
+  return (q - a - n) * num(p.precio_unitario) + a * num(p.precio_alcalina ?? p.precio_unitario) + n * num(p.precio_nuevo ?? 150)
+    + hc * num(p.precio_hielo_chico ?? 28) + hg * num(p.precio_hielo_grande ?? 38); };
 
 async function vistaPedidos(main) {
   await cargarCatalogos();
@@ -506,8 +509,10 @@ async function vistaPedidos(main) {
   const precioAlc = alcP ? num(alcP.precio_domicilio ?? alcP.precio) : 0;
   const gnP = S.productos.find(p => p.nombre === 'Garrafón nuevo' && p.activo !== false);
   const precioNue = gnP ? num(gnP.precio_domicilio ?? gnP.precio) : 0;
-  const KEYS = [...MARCAS, ...(precioAlc ? MARCAS.map(m => m + ' alcalina') : []), ...(precioNue ? [NUEVO_K] : [])];
-  const prDe = k => k === NUEVO_K ? precioNue : k.endsWith(' alcalina') ? precioAlc : precio;
+  const hP = n => { const x = S.productos.find(p => p.nombre === n && p.activo !== false); return x ? num(x.precio_domicilio ?? x.precio) : 0; };
+  const precioHch = hP('Hielo chico'), precioHgr = hP('Hielo grande');
+  const KEYS = [...MARCAS, ...(precioAlc ? MARCAS.map(m => m + ' alcalina') : []), ...(precioNue ? [NUEVO_K] : []), ...(precioHch ? ['Hielo chico'] : []), ...(precioHgr ? ['Hielo grande'] : [])];
+  const prDe = k => k === NUEVO_K ? precioNue : k === 'Hielo chico' ? precioHch : k === 'Hielo grande' ? precioHgr : k.endsWith(' alcalina') ? precioAlc : precio;
   const idq = k => 'pd-q-' + k.replace(/\s+/g, '_');
   const filaQ = (k, n) => `<div class="cart-line"><span class="n">${n}</span><button class="qb" data-mm="${k}">−</button><b id="${idq(k)}" style="min-width:28px;text-align:center">0</b><button class="qb" data-mp="${k}">+</button></div>`;
   const tag = e => e === 'pendiente' ? '<span class="tag warn">Pendiente</span>' : e === 'entregado' ? '<span class="tag ok">Entregado</span>' : '<span class="tag bad">Cancelado</span>';
@@ -539,7 +544,8 @@ async function vistaPedidos(main) {
       <div class="field"><label>Garrafones por marca</label>
         <div id="pd-marcas"><div class="mut small">Purificada · ${money(precio)}</div>${MARCAS.map(m => filaQ(m, m)).join('')}
           ${precioAlc ? `<div class="mut small" style="margin-top:10px">Alcalina · ${money(precioAlc)} (marca del garrafón)</div>${MARCAS.map(m => filaQ(m + ' alcalina', m + ' alcalina')).join('')}` : ''}
-          ${precioNue ? `<div class="mut small" style="margin-top:10px">Garrafón nuevo Agua Inmaculada (lleno) · ${money(precioNue)}</div>${filaQ(NUEVO_K, 'Garrafón nuevo')}` : ''}</div></div>
+          ${precioNue ? `<div class="mut small" style="margin-top:10px">Garrafón nuevo Agua Inmaculada (lleno) · ${money(precioNue)}</div>${filaQ(NUEVO_K, 'Garrafón nuevo')}` : ''}
+          ${precioHch || precioHgr ? `<div class="mut small" style="margin-top:10px">Hielo</div>${precioHch ? filaQ('Hielo chico', `Hielo chico 3 kg · ${money(precioHch)}`) : ''}${precioHgr ? filaQ('Hielo grande', `Hielo grande 5 kg · ${money(precioHgr)}`) : ''}` : ''}</div></div>
       <div class="total"><span id="pd-tq">0 garrafones</span><span id="pd-tt">$0.00</span></div>
       <div class="grid g2">
         <div class="field"><label>Nombre</label><input type="text" id="pd-n"></div>
@@ -621,7 +627,7 @@ async function vistaPedidos(main) {
     const p = (ps || []).find(x => x.id == b.dataset.edp); if (!p) return;
     const pend = p.estado === 'pendiente';
     const alcP = S.productos.find(x => x.nombre === 'Agua alcalina' && x.activo !== false);
-    const KEYS = [...MARCAS, ...(alcP || Object.keys(p.marcas || {}).some(k => k.endsWith(' alcalina')) ? MARCAS.map(m => m + ' alcalina') : []), ...(S.productos.some(x => x.nombre === 'Garrafón nuevo' && x.activo !== false) || (p.marcas || {})[NUEVO_K] ? [NUEVO_K] : [])];
+    const KEYS = [...MARCAS, ...(alcP || Object.keys(p.marcas || {}).some(k => k.endsWith(' alcalina')) ? MARCAS.map(m => m + ' alcalina') : []), ...(S.productos.some(x => x.nombre === 'Garrafón nuevo' && x.activo !== false) || (p.marcas || {})[NUEVO_K] ? [NUEVO_K] : []), ...['Hielo chico', 'Hielo grande'].filter(h => S.productos.some(x => x.nombre === h && x.activo !== false) || (p.marcas || {})[h])];
     const q = Object.fromEntries(KEYS.map(k => [k, num((p.marcas || {})[k])]));
     if (pend && !p.marcas) q[MARCAS[0]] = num(p.cantidad);
     let fp = pend ? p.forma_pago : (p.forma_pago_real || p.forma_pago);

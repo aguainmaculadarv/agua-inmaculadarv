@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v63</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v64</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -1111,7 +1111,10 @@ const VISTAS_DUENO = {
     for (const pd of dom.lista) {
       const q = num(pd.entregado_cantidad), a = Math.min(num(pd.alcalina), q), am = a * num(pd.precio_alcalina);
       const n = Math.min(num(pd.nuevos), q - a), nm = n * num(pd.precio_nuevo ?? 150);
-      if (q - a - n > 0) { const r = fila('Relleno garrafón').dom; r[0] += q - a - n; r[1] += num(pd.monto_cobrado) - am - nm; }
+      const hc = num(pd.hielo_chico), hg = num(pd.hielo_grande), hm = hc * num(pd.precio_hielo_chico ?? 28) + hg * num(pd.precio_hielo_grande ?? 38);
+      if (q - a - n > 0) { const r = fila('Relleno garrafón').dom; r[0] += q - a - n; r[1] += num(pd.monto_cobrado) - am - nm - hm; }
+      if (hc > 0) { const r = fila('Hielo chico').dom; r[0] += hc; r[1] += hc * num(pd.precio_hielo_chico ?? 28); }
+      if (hg > 0) { const r = fila('Hielo grande').dom; r[0] += hg; r[1] += hg * num(pd.precio_hielo_grande ?? 38); }
       if (a > 0) { const r = fila('Agua alcalina').dom; r[0] += a; r[1] += am; }
       if (n > 0) { const r = fila('Garrafón nuevo').dom; r[0] += n; r[1] += nm; }
     }

@@ -68,6 +68,9 @@ input:focus,textarea:focus{outline:none;border-color:var(--teal)}
       <div id="nue-w" class="hidden"><h3 style="margin:16px 0 2px">Garrafón nuevo Agua Inmaculada <span class="mut" id="pp-nu"></span></h3>
       <p class="mut small" style="margin:0 0 4px">Garrafón nuevo, ya lleno. Te quedas con el garrafón.</p>
       <div id="marcas-nue"></div></div>
+      <div id="hie-w" class="hidden"><h3 style="margin:16px 0 2px">Hielo</h3>
+      <p class="mut small" style="margin:0 0 4px">Bolsa de hielo de agua purificada. Puedes pedir solo hielo.</p>
+      <div id="marcas-hie"></div></div>
       <div class="total"><span id="tq">0 garrafones</span><span id="tt"></span></div>
     </div>
 
@@ -102,11 +105,11 @@ input:focus,textarea:focus{outline:none;border-color:var(--teal)}
 const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY, { auth: { persistSession: false } });
 const MARCAS = ['Ciel', 'Epura', 'Bluerock', 'Bonafont', 'Rositas'];
 const ALC = MARCAS.map(m => m + ' alcalina');
-const NUE = 'Agua Inmaculada nuevo';
-const KEYS = [...MARCAS, ...ALC, NUE];
+const NUE = 'Agua Inmaculada nuevo', HCH = 'Hielo chico', HGR = 'Hielo grande', HIE = [HCH, HGR];
+const KEYS = [...MARCAS, ...ALC, NUE, ...HIE];
 const q = Object.fromEntries(KEYS.map(m => [m, 0]));
 const idq = k => 'q-' + k.replace(/\s+/g, '_');
-let precio = 0, precioAlc = 0, precioNue = 0, fp = 'efectivo', pideDom = false, banco = '';
+let precio = 0, precioAlc = 0, precioNue = 0, precioHch = 0, precioHgr = 0, fp = 'efectivo', pideDom = false, banco = '';
 const WA = '523330334510';
 const $ = id => document.getElementById(id);
 const money = v => '$' + Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -117,15 +120,18 @@ const fila1 = (k, n) => `<div class="linea"><span class="n">${n}</span><button c
 $('marcas').innerHTML = MARCAS.map(m => fila1(m, m)).join('');
 $('marcas-alc').innerHTML = MARCAS.map(m => fila1(m + ' alcalina', 'Garrafón ' + m)).join('');
 $('marcas-nue').innerHTML = fila1(NUE, 'Garrafón nuevo');
-const prDe = k => k === NUE ? precioNue : k.endsWith(' alcalina') ? precioAlc : precio;
+$('marcas-hie').innerHTML = fila1(HCH, 'Hielo chico 3 kg <span class="mut" id="pp-hch"></span>') + fila1(HGR, 'Hielo grande 5 kg <span class="mut" id="pp-hgr"></span>');
+const prDe = k => k === NUE ? precioNue : k === HCH ? precioHch : k === HGR ? precioHgr : k.endsWith(' alcalina') ? precioAlc : precio;
 const pinta = () => {
   KEYS.forEach(k => $(idq(k)).textContent = q[k]);
-  const t = KEYS.reduce((x, k) => x + q[k], 0);
-  $('tq').textContent = `${t} ${t === 1 ? 'garrafón' : 'garrafones'}`;
+  const t = KEYS.filter(k => !HIE.includes(k)).reduce((x, k) => x + q[k], 0), th = q[HCH] + q[HGR];
+  $('tq').textContent = `${t} ${t === 1 ? 'garrafón' : 'garrafones'}${th ? ` · ${th} ${th === 1 ? 'hielo' : 'hielos'}` : ''}`;
   $('tt').textContent = precio ? money(KEYS.reduce((x, k) => x + q[k] * prDe(k), 0)) : '';
   $('pp-pu').textContent = precio ? '· ' + money(precio) : '';
   $('pp-al').textContent = precioAlc ? '· ' + money(precioAlc) : '';
   $('pp-nu').textContent = precioNue ? '· ' + money(precioNue) : '';
+  if ($('pp-hch')) $('pp-hch').textContent = precioHch ? '· ' + money(precioHch) : '';
+  if ($('pp-hgr')) $('pp-hgr').textContent = precioHgr ? '· ' + money(precioHgr) : '';
 };
 document.querySelectorAll('.qb').forEach(b => b.onclick = () => { const m = b.dataset.m; q[m] = Math.max(0, Math.min(20, q[m] + Number(b.dataset.d))); pinta(); });
 const cajaBanco = () => banco ? `<div class="banco">${banco.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div><button class="btn sec" type="button" onclick="copiarClabe(this)">Copiar número</button>` : '';
@@ -148,6 +154,11 @@ sb.rpc('precios_pedido_en_linea').then(({ data, error }) => {
   $('alc-aviso').classList.toggle('hidden', !!precioAlc);
   if (!precioAlc) ALC.forEach(k => q[k] = 0);
   precioNue = Number(data.nuevo) || 0; $('nue-w').classList.toggle('hidden', !precioNue); if (!precioNue) q[NUE] = 0;
+  precioHch = Number(data.hielo_chico) || 0; precioHgr = Number(data.hielo_grande) || 0;
+  $('hie-w').classList.toggle('hidden', !(precioHch || precioHgr));
+  document.querySelector(`[data-m="${HCH}"]`)?.closest('.linea')?.classList.toggle('hidden', !precioHch);
+  document.querySelector(`[data-m="${HGR}"]`)?.closest('.linea')?.classList.toggle('hidden', !precioHgr);
+  if (!precioHch) q[HCH] = 0; if (!precioHgr) q[HGR] = 0;
   pinta();
 });
 sb.rpc('datos_transferencia').then(({ data }) => { banco = data || ''; pintaBanco(); });
@@ -184,10 +195,10 @@ $('enviar').onclick = async () => {
   let tel = $('tel').value.replace(/\D/g, '');
   if (tel.length === 12 && tel.startsWith('52')) tel = tel.slice(2);        // +52 33 1234 5678
   if (tel.length === 13 && tel.startsWith('521')) tel = tel.slice(3);       // +521 33 1234 5678
-  const tot = KEYS.reduce((x, m) => x + q[m], 0);
+  const tot = KEYS.filter(k => !HIE.includes(k)).reduce((x, m) => x + q[m], 0), totH = q[HCH] + q[HGR];
   if (tel.length !== 10) { $('tel').focus(); return aviso(`Tu teléfono tiene ${tel.length} dígitos. Deben ser 10, ej. 33 1234 5678.`); }
   if (/^[01]/.test(tel) || /^(\d)\1{9}$/.test(tel)) { $('tel').focus(); return aviso('Revisa tu teléfono: ese número no parece válido.'); }
-  if (!tot) return aviso('Elige al menos un garrafón.');
+  if (!tot && !totH) return aviso('Elige al menos un garrafón o una bolsa de hielo.');
   if (tot > 20) return aviso('Máximo 20 garrafones por pedido. Para más, escríbenos por WhatsApp.');
   if (pideDom && !$('dom').value.trim()) return aviso('Escribe tu domicilio para llevarte tu pedido.');
   const telFmt = `${tel.slice(0, 2)} ${tel.slice(2, 6)} ${tel.slice(6)}`;
@@ -205,6 +216,7 @@ $('enviar').onclick = async () => {
       if (r.motivo === 'saturado') return aviso('En este momento hay muchos pedidos. Intenta en unos minutos o escríbenos por WhatsApp.');
       if (r.motivo === 'telefono') return aviso('Revisa tu teléfono: deben ser 10 dígitos.');
       if (r.motivo === 'horario') { await pintaFila(tel); window.scrollTo(0, 0); return aviso('Por ahora no estamos recibiendo pedidos a domicilio.'); }
+      if (r.motivo === 'hielo') return aviso('Por ahora no tenemos hielo a domicilio. Pide garrafones o escríbenos por WhatsApp.');
       if (r.motivo === 'nuevo') return aviso('Por ahora no tenemos garrafón nuevo a domicilio. Pide relleno o escríbenos por WhatsApp.');
       if (r.motivo === 'alcalina') return aviso('Por ahora no tenemos agua alcalina a domicilio. Pide purificada o escríbenos por WhatsApp.');
       if (r.motivo === 'cantidad') return aviso('Puedes pedir de 1 a 20 garrafones en línea. Para más, escríbenos por WhatsApp.');
