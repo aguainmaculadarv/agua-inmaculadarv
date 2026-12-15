@@ -127,8 +127,8 @@ async function renderReparto() {
   await cargarTurno();
   const panel = S.perfil.rol === 'dueno' ? [['_panel', '← Volver al panel']] : null;
   if (!S.turno) return vistaAbrirReparto(shell(panel));
-  const tabs = [['r_entregar', 'Empresas'], ['r_pedidos', 'Pedidos RV'], ['r_ruta', 'Agregar venta'], ['r_recargar', 'Cargar más'], ['r_pagar', 'Pagar en caja']]
-    .concat(S.perfil.rol === 'dueno' ? [['r_cerrar', 'Cerrar turno']] : []).concat(panel || []);
+  const tabs = [['r_entregar', 'Empresas'], ['r_pedidos', 'Pedidos RV'], ['r_ruta', 'Agregar venta'], ['r_recargar', 'Cargar más'], ['r_pagar', 'Pagar en caja'], ['r_cerrar', 'Cerrar turno']]
+    .concat(panel || []);
   if (!tabs.some(x => x[0] === S.tab) || S.tab === '_panel') S.tab = tabs[0][0];
   const main = shell(tabs);
   escucharPedidos();
@@ -144,7 +144,7 @@ function vistaAbrirReparto(main) {
     <div class="field"><label>Cambio que llevas</label><input type="number" id="ar-caja" inputmode="decimal" value="0"></div>
     <div class="field"><label>Notas (opcional)</label><input type="text" id="ar-n"></div>
     <button class="btn big" id="ar-b">Iniciar reparto</button>
-    <p class="small mut" style="margin-top:10px">No tienes que cerrar turno: se cierra solo cuando pagas en caja y quedas al corriente.</p>
+    <p class="small mut" style="margin-top:10px">Al pagar en caja y quedar al corriente, tu turno se cierra solo. También puedes cerrarlo tú en "Cerrar turno".</p>
   </div>`;
   document.getElementById('ar-b').onclick = e => busy(e.currentTarget, async () => {
     const carga = nval('ar-carga');
@@ -405,7 +405,7 @@ const VISTAS_REPARTO = {
     const { data: s, error } = await sb.rpc('saldo_javier');
     if (error) { main.innerHTML = `<div class="card"><p>${esc(errMsg(error))}</p></div>`; return; }
     main.innerHTML = `<div class="card" style="margin-bottom:16px"><h2>Pagar en caja</h2>
-      <p class="mut">Efectivo: lo de Real del Valle más lo que cobraste en efectivo a empresas. Menos lo que ya pagaste. En ventanilla les sale lo mismo en la pestaña "Javier". Cuando Yara te cobre todo, tu turno se cierra solo.</p></div>
+      <p class="mut">Efectivo: lo de Real del Valle más lo que cobraste en efectivo a empresas. Menos lo que ya pagaste. En ventanilla les sale lo mismo en la pestaña "Javier". Cuando Yara te cobre todo, tu turno se cierra solo (o ciérralo tú en "Cerrar turno").</p></div>
       <div class="grid g2">${cajaJavier(s, 'efectivo', 'Efectivo que entregas en caja')}${cajaJavier(s, 'transferencia', 'Transferencias')}</div>
       <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn ghost" id="pj-r">Actualizar</button></div>`;
     document.getElementById('pj-r').onclick = () => VISTAS_REPARTO.r_pagar(main);
