@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v69</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v70</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -516,8 +516,8 @@ const VISTAS_PLANTA = {
           <option value="insumo">Insumos (tapas, liners, sellos)</option><option value="limpieza">Limpieza</option>
           <option value="sanitizacion">Sanitización (Henko u otros)</option><option value="garrafon">Garrafones nuevos</option>
           <option value="hielo">Hielo</option><option value="mantenimiento">Mantenimiento</option><option value="otro">Otro gasto</option></select></div>
-        <div class="field" id="g-art-w"><label>Artículo de inventario</label><select id="g-art"><option value="">— Ninguno —</option>${arts.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('')}</select></div>
-        <div class="field"><label>Descripción</label><input type="text" id="g-d" placeholder="ej. Bolsa de 1,000 tapas"></div>
+        <div class="field" id="g-art-w"><label>¿Qué compraste?</label><select id="g-art"></select><div class="small mut">Si no está en la lista, avísale a Arqui para que lo agregue en Inventario.</div></div>
+        <div class="field"><label>Descripción <span class="mut small" id="g-d-op">(opcional)</span></label><input type="text" id="g-d" placeholder="ej. Bolsa de 1,000"></div>
         <div class="grid g2">
           <div class="field"><label>Cantidad (piezas)</label><input type="number" id="g-q" inputmode="decimal"></div>
           <div class="field"><label>Monto total (pesos)</label><input type="number" id="g-m" inputmode="decimal"></div>
@@ -534,13 +534,24 @@ const VISTAS_PLANTA = {
         </tbody></table>
         <p class="mut small">Lo pagado con la caja se descuenta en el arqueo al cerrar el turno.</p></div>
     </div>`;
+    const CON_ART = ['insumo', 'limpieza', 'sanitizacion', 'garrafon', 'hielo'];
+    const pintaArt = () => {
+      const c = val('g-cat'), con = CON_ART.includes(c);
+      document.getElementById('g-art-w').classList.toggle('hidden', !con);
+      document.getElementById('g-d-op').textContent = con ? '(opcional)' : '';
+      const ls = arts.filter(a => a.tipo === c); const usa = ls.length ? ls : arts;
+      document.getElementById('g-art').innerHTML = '<option value="">— Elige —</option>' + usa.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('');
+    };
+    document.getElementById('g-cat').onchange = pintaArt; pintaArt();
     document.getElementById('g-b').onclick = e => busy(e.currentTarget, async () => {
-      const d = val('g-d'), m = nval('g-m');
+      const con = CON_ART.includes(val('g-cat')), m = nval('g-m');
+      const art = con && val('g-art') ? Number(val('g-art')) : null;
+      if (con && !art) throw new Error('Elige qué compraste de la lista');
+      const d = val('g-d') || (art ? S.articulos.find(a => a.id === art)?.nombre : '');
       if (!d) throw new Error('Escribe la descripción');
       if (m === null || m < 0) throw new Error('Escribe el monto');
-      const art = val('g-art') ? Number(val('g-art')) : null;
       const q = nval('g-q');
-      if (art && !q) throw new Error('Si eliges un artículo, escribe la cantidad de piezas');
+      if (art && !(q > 0)) throw new Error('Escribe cuántas piezas compraste');
       const foto = await subirFoto('g-f', 'tickets');
       const { error } = await sb.from('gastos').insert({ categoria: val('g-cat'), articulo_id: art, descripcion: d, cantidad: q, monto: m,
         proveedor: val('g-p') || null, con_factura: chk('g-fac'), pagado_de_caja: chk('g-caja'), turno_id: S.turno.id, foto, usuario_id: S.session.user.id });
@@ -832,8 +843,8 @@ async function historialCompras(main) {
   const quien = id => S.perfiles.find(p => p.id === id)?.nombre || '';
   const gIdx = Object.fromEntries(gs.map(g => [g.id, g])), usados = new Set();
   const filas = mv.map(m => { const g = gIdx[m.gasto_id]; if (g) usados.add(g.id);
-    return { f: m.fecha, a: art(m.articulo_id) || 'Sin artículo', q: num(m.cantidad), m: g ? num(g.monto) : null, prov: g?.proveedor || '', nota: g?.descripcion || m.motivo || '', u: quien(m.usuario_id) }; })
-    .concat(gs.filter(g => !usados.has(g.id)).map(g => ({ f: g.fecha, a: art(g.articulo_id) || g.descripcion || g.categoria, q: g.cantidad == null ? null : num(g.cantidad), m: num(g.monto), prov: g.proveedor || '', nota: g.articulo_id ? g.descripcion : `Gasto de ${g.categoria} sin artículo ligado`, u: quien(g.usuario_id) })))
+    return { gid: g?.id, g, f: m.fecha, a: art(m.articulo_id) || 'Sin artículo', q: num(m.cantidad), m: g ? num(g.monto) : null, prov: g?.proveedor || '', nota: g?.descripcion || m.motivo || '', u: quien(m.usuario_id) }; })
+    .concat(gs.filter(g => !usados.has(g.id)).map(g => ({ gid: g.id, g, sin: !g.articulo_id, f: g.fecha, a: art(g.articulo_id) || g.descripcion || g.categoria, q: g.cantidad == null ? null : num(g.cantidad), m: num(g.monto), prov: g.proveedor || '', nota: g.articulo_id ? g.descripcion : `Gasto de ${g.categoria} sin artículo ligado`, u: quien(g.usuario_id) })))
     .sort((a, b) => String(b.f).localeCompare(String(a.f)));
   const res = {}; filas.forEach(r => { const x = res[r.a] = res[r.a] || { a: r.a, ult: r.f, ultQ: r.q, n: 0, q: 0, m: 0 }; x.n++; x.q += num(r.q); x.m += num(r.m); });
   const dias = f => Math.floor((Date.now() - new Date(f)) / 864e5);
@@ -844,12 +855,29 @@ async function historialCompras(main) {
     ${resumen.map(r => `<tr><td><b>${esc(r.a)}</b></td><td>${fmtFecha(r.ult)}${r.ultQ != null ? ` · ${fmtN(r.ultQ)}` : ''}</td><td class="n">${fmtN(dias(r.ult))} días</td><td class="n">${fmtN(r.n)}</td><td class="n">${fmtN(r.q)}</td><td class="n">${money0(r.m)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Todavía no hay compras capturadas</td></tr>'}
     </tbody></table></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:14px 0 8px"><button class="btn sm" data-hc="">Todos</button>${resumen.map(r => `<button class="btn sm ghost" data-hc="${esc(r.a)}">${esc(r.a)}</button>`).join('')}</div>
-    <div class="tw"><table><thead><tr><th>Fecha</th><th>Artículo</th><th class="n">Cantidad</th><th class="n">Monto</th><th>Proveedor / nota</th><th>Capturó</th></tr></thead><tbody>
-    ${filas.map(r => `<tr data-ha="${esc(r.a)}"><td>${fmtFecha(r.f)}</td><td>${esc(r.a)}</td><td class="n">${r.q == null ? '—' : fmtN(r.q)}</td><td class="n">${r.m == null ? '—' : money(r.m)}</td><td class="small">${esc([r.prov, r.nota].filter(Boolean).join(' · '))}</td><td class="small">${esc(r.u)}</td></tr>`).join('')}
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Artículo</th><th class="n">Cantidad</th><th class="n">Monto</th><th>Proveedor / nota</th><th>Capturó</th><th></th></tr></thead><tbody>
+    ${filas.map(r => `<tr data-ha="${esc(r.a)}"><td>${fmtFecha(r.f)}</td><td>${esc(r.a)}</td><td class="n">${r.q == null ? '—' : fmtN(r.q)}</td><td class="n">${r.m == null ? '—' : money(r.m)}</td><td class="small">${esc([r.prov, r.nota].filter(Boolean).join(' · '))}</td><td class="small">${esc(r.u)}</td><td>${r.gid ? `<button class="btn sm ${r.sin ? 'sec' : 'ghost'}" data-eg="${r.gid}">${r.sin ? 'Ligar artículo' : 'Editar'}</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>`;
   box.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => {
     box.querySelectorAll('[data-hc]').forEach(x => x.classList.toggle('ghost', x !== b));
     box.querySelectorAll('tr[data-ha]').forEach(tr => tr.style.display = !b.dataset.hc || tr.dataset.ha === b.dataset.hc ? '' : 'none');
+  });
+  box.querySelectorAll('[data-eg]').forEach(b => b.onclick = () => {
+    const g = filas.find(r => r.gid == b.dataset.eg).g, arts = S.articulos.filter(a => a.tipo !== 'equipo');
+    modal(`<h2>Editar compra</h2><p class="mut">${fmtFecha(g.fecha)} · capturó ${esc(quien(g.usuario_id))} · escribieron: "${esc(g.descripcion)}"</p>
+      <div class="field"><label>Artículo</label><select id="ec-a"><option value="">— Sin artículo (no suma a inventario) —</option>${arts.map(a => `<option value="${a.id}"${a.id === g.articulo_id ? ' selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select></div>
+      <div class="grid g2"><div class="field"><label>Cantidad (piezas)</label><input type="number" id="ec-q" inputmode="decimal" value="${g.cantidad ?? ''}"></div>
+      <div class="field"><label>Monto total</label><input type="number" id="ec-m" inputmode="decimal" value="${num(g.monto)}"></div></div>
+      <div class="field"><label>Descripción</label><input type="text" id="ec-d" value="${esc(g.descripcion || '')}"></div>
+      <div class="field"><label>Proveedor</label><input type="text" id="ec-p" value="${esc(g.proveedor || '')}"></div>
+      <p class="mut small">Al guardar se corrige la existencia del inventario.</p>
+      <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn" id="ec-ok">Guardar</button></div>`,
+      (mb, close) => mb.querySelector('#ec-ok').onclick = e => busy(e.currentTarget, async () => {
+        const a = mb.querySelector('#ec-a').value ? Number(mb.querySelector('#ec-a').value) : null;
+        const { error } = await sb.rpc('editar_compra', { p_gasto_id: g.id, p_articulo_id: a, p_cantidad: Number(mb.querySelector('#ec-q').value) || null,
+          p_monto: Number(mb.querySelector('#ec-m').value), p_descripcion: mb.querySelector('#ec-d').value || null, p_proveedor: mb.querySelector('#ec-p').value || null });
+        if (error) throw error; close(); toast('Compra corregida', 'ok'); await cargarCatalogos(); VISTAS_DUENO.inventario(main);
+      }));
   });
   box.querySelector('#hc-x').onclick = () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
