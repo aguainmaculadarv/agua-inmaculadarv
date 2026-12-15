@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v70</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v71</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -962,7 +962,7 @@ const VISTAS_DUENO = {
       domicilioPeriodo(),
       fetchAll(() => sb.from('entregas').select('id,llenos,nuevos,usuario_id,ventas(total,forma_pago,cancelada)')
         .gte('fecha', inicioMX(S.periodo.desde)).lt('fecha', inicioMX(addDays(S.periodo.hasta, 1))).order('id')).catch(() => []),
-      fetchAll(() => sb.from('ventas').select('id,usuario_id,total,forma_pago,canal').eq('cancelada', false)
+      fetchAll(() => sb.from('ventas').select('id,usuario_id,cliente_id,total,forma_pago,canal').eq('cancelada', false)
         .gte('fecha', inicioMX(S.periodo.desde)).lt('fecha', inicioMX(addDays(S.periodo.hasta, 1))).order('id')).catch(() => [])
     ]);
     if (error) throw error;
@@ -972,14 +972,20 @@ const VISTAS_DUENO = {
     (entEmp || []).filter(e => !esDueno(e.usuario_id)).forEach(e => { emp.n++; emp.garr += num(e.llenos) + num(e.nuevos); const v = e.ventas; if (v && !v.cancelada && emp[v.forma_pago] !== undefined) emp[v.forma_pago] += num(v.total); });
     const empTot = emp.efectivo + emp.transferencia + emp.credito;
     // Cuadritos por persona: efectivo / transferencia / crédito (repartidor incluye domicilio)
-    const porPer = {};
-    (vPer || []).forEach(v => { const k = v.usuario_id || 'x'; const o = porPer[k] = porPer[k] || { efectivo: 0, transferencia: 0, credito: 0 }; if (o[v.forma_pago] !== undefined) o[v.forma_pago] += num(v.total); });
+    // cada quien lo que vendió: el cobro a Javier en caja no es venta de ventanilla, y los pedidos a domicilio son de Javier
+    const porPer = {}, cajaJ = {};
+    const idJav = S.clientes.find(c => c.nombre === 'Javier (reparto)')?.id;
+    const nueva = () => ({ efectivo: 0, transferencia: 0, credito: 0 });
+    (vPer || []).forEach(v => { const k = v.usuario_id || 'x';
+      if ((idJav && v.cliente_id === idJav) || v.canal === 'repartidor') { const c = cajaJ[k] = cajaJ[k] || 0; cajaJ[k] = c + num(v.total); return; }
+      const o = porPer[k] = porPer[k] || nueva(); if (o[v.forma_pago] !== undefined) o[v.forma_pago] += num(v.total); });
+    dom.lista.forEach(p => { const k = p.asignado_a || 'x'; const o = porPer[k] = porPer[k] || nueva(); if (o[p.forma_pago_real] !== undefined) o[p.forma_pago_real] += num(p.monto_cobrado); });
     const reps = S.perfiles.filter(p => p.rol === 'repartidor');
     const orden = k => ({ ventanilla: 0, dueno: 1, repartidor: 2 }[S.perfiles.find(p => p.id === k)?.rol] ?? 3);
     const cuadros = Object.entries(porPer).sort((a, b) => orden(a[0]) - orden(b[0])).map(([k, o]) => {
       const nomP = k === 'dom' ? 'Domicilio' : S.perfiles.find(p => p.id === k)?.nombre || 'Sin usuario';
       return `<div class="kpi"><div class="l">${esc(nomP)}</div><div class="v" style="font-size:20px">${money0(o.efectivo)} / ${money0(o.transferencia)}</div>
-        <div class="s">Efectivo / Transferencia${o.credito ? ` · Crédito ${money0(o.credito)}` : ''}</div></div>`; }).join('');
+        <div class="s">Efectivo / Transferencia${o.credito ? ` · Crédito ${money0(o.credito)}` : ''}${cajaJ[k] ? `<br>Además cobró a Javier en caja: ${money0(cajaJ[k])}` : ''}${S.perfiles.find(p => p.id === k)?.rol === 'repartidor' ? '<br>Empresas + domicilio + ventas en ruta' : ''}</div></div>`; }).join('');
     // Comparativa: lo que Javier cobró a domicilio contra lo que pagó en planta
     const pag = { efectivo: 0, transferencia: 0 };
     (vPer || []).filter(v => v.canal === 'repartidor').forEach(v => { if (pag[v.forma_pago] !== undefined) pag[v.forma_pago] += num(v.total); });
