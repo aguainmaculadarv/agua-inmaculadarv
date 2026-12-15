@@ -127,10 +127,8 @@ async function renderReparto() {
   await cargarTurno();
   const panel = S.perfil.rol === 'dueno' ? [['_panel', '← Volver al panel']] : null;
   if (!S.turno) return vistaAbrirReparto(shell(panel));
-  const t = S.turno.tipo;
-  const tabs = (t === 'camioneta'
-    ? [['r_entregar', 'Empresas'], ['r_pedidos', 'Pedidos'], ['r_ruta', 'Agregar venta'], ['r_pagar', 'Pagar en caja'], ['r_recargar', 'Cargar más'], ['r_cerrar', 'Cerrar turno']]
-    : [['r_pedidos', 'Pedidos'], ['r_ruta', 'Agregar venta'], ['r_pagar', 'Pagar en caja'], ['r_cerrar', 'Cerrar turno']]).concat(panel || []);
+  const tabs = [['r_entregar', 'Empresas'], ['r_pedidos', 'Pedidos RV'], ['r_ruta', 'Agregar venta'], ['r_recargar', 'Cargar más'], ['r_pagar', 'Pagar en caja']]
+    .concat(S.perfil.rol === 'dueno' ? [['r_cerrar', 'Cerrar turno']] : []).concat(panel || []);
   if (!tabs.some(x => x[0] === S.tab) || S.tab === '_panel') S.tab = tabs[0][0];
   const main = shell(tabs);
   escucharPedidos();
@@ -138,36 +136,22 @@ async function renderReparto() {
 }
 
 function vistaAbrirReparto(main) {
-  const caja = cfg('caja_chica_moto') || 250;
   main.innerHTML = `
   <div class="card" style="max-width:600px;margin:0 auto">
-    <h1>Abrir turno de reparto</h1>
-    <p class="mut">Hora de entrada: <b>${fmtHora(new Date())}</b></p>
-    <div class="pay" style="margin-bottom:16px"><button data-tipo="camioneta" class="on">Empresas<br><span class="small">camioneta</span></button><button data-tipo="moto">Domicilio<br><span class="small">moto</span></button></div>
-    <div id="ar-cam">
-      <div class="field"><label>Garrafones llenos que cargas en la camioneta</label><input type="number" id="ar-carga" inputmode="numeric" placeholder="ej. 56"></div>
-    </div>
-    <div id="ar-moto" class="hidden">
-      <div class="field"><label>Caja chica para cambio</label><input type="number" id="ar-caja" inputmode="decimal" value="${caja}"></div>
-      <label class="chk"><input type="checkbox" id="ar-ok" checked> Recibí la caja chica completa (${money(caja)})</label>
-    </div>
+    <h1>Iniciar reparto</h1>
+    <p class="mut">Hora de entrada: <b>${fmtHora(new Date())}</b> · Un solo turno para empresas y Real del Valle.</p>
+    <div class="field"><label>Garrafones llenos que cargas en la camioneta</label><input type="number" id="ar-carga" inputmode="numeric" placeholder="ej. 56"><div class="small mut">Si sales solo en moto, pon 0. Si luego cargas la camioneta, usa "Cargar más".</div></div>
+    <div class="field"><label>Cambio que llevas</label><input type="number" id="ar-caja" inputmode="decimal" value="0"></div>
     <div class="field"><label>Notas (opcional)</label><input type="text" id="ar-n"></div>
-    <button class="btn big" id="ar-b">Abrir turno</button>
+    <button class="btn big" id="ar-b">Iniciar reparto</button>
+    <p class="small mut" style="margin-top:10px">No tienes que cerrar turno: se cierra solo cuando pagas en caja y quedas al corriente.</p>
   </div>`;
-  let tipo = 'camioneta';
-  main.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => {
-    tipo = b.dataset.tipo;
-    main.querySelectorAll('[data-tipo]').forEach(x => x.classList.toggle('on', x === b));
-    document.getElementById('ar-cam').classList.toggle('hidden', tipo !== 'camioneta');
-    document.getElementById('ar-moto').classList.toggle('hidden', tipo !== 'moto');
-  });
   document.getElementById('ar-b').onclick = e => busy(e.currentTarget, async () => {
-    const carga = tipo === 'camioneta' ? nval('ar-carga') : 0;
-    if (tipo === 'camioneta' && (!carga || carga <= 0)) throw new Error('Escribe cuántos garrafones cargas');
-    if (tipo === 'moto' && !chk('ar-ok') && !val('ar-n')) throw new Error('Si la caja no está completa, explícalo en notas');
-    const { error } = await sb.rpc('abrir_turno_reparto', { p_tipo: tipo, p_caja: tipo === 'moto' ? (nval('ar-caja') ?? 0) : 0, p_carga: carga, p_notas: val('ar-n') || null });
+    const carga = nval('ar-carga');
+    if (carga == null || carga < 0) throw new Error('Escribe cuántos garrafones cargas (0 si vas en moto)');
+    const { error } = await sb.rpc('abrir_turno_reparto', { p_tipo: 'camioneta', p_caja: nval('ar-caja') ?? 0, p_carga: carga, p_notas: val('ar-n') || null });
     if (error) throw error;
-    toast('Turno abierto', 'ok'); S.tab = null; render();
+    toast('Reparto iniciado', 'ok'); S.tab = null; render();
   });
 }
 
@@ -178,14 +162,14 @@ async function resumenCarga() {
     sb.from('pedidos').select('entregado_cantidad').eq('turno_id', S.turno.id).eq('estado', 'entregado')
   ]);
   const cargados = (cg || []).reduce((s, x) => s + x.garrafones, 0);
-  const entregados = (S.turno.tipo === 'camioneta' ? (en || []).reduce((s, x) => s + x.llenos + num(x.nuevos), 0) : 0) + (pe || []).reduce((s, x) => s + num(x.entregado_cantidad), 0);
+  const entregados = (en || []).reduce((s, x) => s + x.llenos + num(x.nuevos), 0) + (pe || []).reduce((s, x) => s + num(x.entregado_cantidad), 0);
   const vacios = (en || []).reduce((s, x) => s + x.vacios, 0);
   return { cargados, entregados, vacios, quedan: cargados - entregados };
 }
 const barraCarga = r => `<div class="grid g3" style="margin-bottom:16px">
   <div class="kpi"><div class="l">Cargados</div><div class="v">${fmtN(r.cargados)}</div></div>
   <div class="kpi"><div class="l">Entregados</div><div class="v">${fmtN(r.entregados)}</div></div>
-  <div class="kpi"><div class="l">Te quedan llenos</div><div class="v" style="color:${r.quedan < 0 ? 'var(--bad)' : 'var(--teal-d)'}">${fmtN(r.quedan)}</div>${S.turno.tipo === 'camioneta' ? `<div class="s">Vacíos recogidos: ${fmtN(r.vacios)}</div>` : ''}</div></div>`;
+  <div class="kpi"><div class="l">Te quedan llenos</div><div class="v" style="color:${r.quedan < 0 ? 'var(--bad)' : 'var(--teal-d)'}">${fmtN(r.quedan)}</div><div class="s">Vacíos recogidos: ${fmtN(r.vacios)}</div></div></div>`;
 
 const VISTAS_REPARTO = {
   /* ---------- CAMIONETA: entregar a empresa ---------- */
@@ -421,7 +405,7 @@ const VISTAS_REPARTO = {
     const { data: s, error } = await sb.rpc('saldo_javier');
     if (error) { main.innerHTML = `<div class="card"><p>${esc(errMsg(error))}</p></div>`; return; }
     main.innerHTML = `<div class="card" style="margin-bottom:16px"><h2>Pagar en caja</h2>
-      <p class="mut">Efectivo: lo de Real del Valle más lo que cobraste en efectivo a empresas. Menos lo que ya pagaste. En ventanilla les sale lo mismo en la pestaña "Javier". Paga antes de cerrar tu turno.</p></div>
+      <p class="mut">Efectivo: lo de Real del Valle más lo que cobraste en efectivo a empresas. Menos lo que ya pagaste. En ventanilla les sale lo mismo en la pestaña "Javier". Cuando Yara te cobre todo, tu turno se cierra solo.</p></div>
       <div class="grid g2">${cajaJavier(s, 'efectivo', 'Efectivo que entregas en caja')}${cajaJavier(s, 'transferencia', 'Transferencias')}</div>
       <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn ghost" id="pj-r">Actualizar</button></div>`;
     document.getElementById('pj-r').onclick = () => VISTAS_REPARTO.r_pagar(main);
@@ -1081,7 +1065,7 @@ VISTAS_DUENO.reparto = async function (main) {
     <div class="kpi"><div class="l">Garrafones a domicilio</div><div class="v">${fmtN(peEnt.reduce((s, p) => s + num(p.entregado_cantidad), 0))}</div></div>
   </div>
   <div class="card"><h2>Turnos de reparto</h2><div class="tw"><table><thead><tr><th>Repartidor</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th class="n">Entregados</th><th class="n">Dif. llenos</th><th class="n">Dif. vacíos</th><th class="n">Dif. caja</th></tr></thead><tbody>
-    ${(ts || []).map(t => `<tr><td>${nom(t.usuario_id)}</td><td>${t.tipo === 'camioneta' ? 'Empresas' : 'Domicilio'}</td><td>${fmtFecha(t.abierto_en)}</td><td>${t.cerrado_en ? fmtHora(t.cerrado_en) : '<span class="tag warn">Abierto</span>'}</td>
+    ${(ts || []).map(t => `<tr><td>${nom(t.usuario_id)}</td><td>${t.tipo === 'camioneta' ? 'Reparto' : 'Domicilio'}</td><td>${fmtFecha(t.abierto_en)}</td><td>${t.cerrado_en ? fmtHora(t.cerrado_en) : '<span class="tag warn">Abierto</span>'}</td>
       <td class="n">${t.entregados ?? '—'}</td><td class="n">${t.diferencia_llenos == null ? '—' : `<span class="tag ${t.diferencia_llenos === 0 ? 'ok' : 'bad'}">${t.diferencia_llenos}</span>`}</td>
       <td class="n">${t.diferencia_vacios == null ? '—' : `<span class="tag ${t.diferencia_vacios === 0 ? 'ok' : 'bad'}">${t.diferencia_vacios}</span>`}</td>
       <td class="n">${t.tipo === 'moto' && t.diferencia_caja != null ? `<span class="tag ${Math.abs(num(t.diferencia_caja)) <= (cfg('tolerancia_caja') || 10) ? 'ok' : 'bad'}">${money(t.diferencia_caja)}</span>` : '—'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Sin turnos de reparto</td></tr>'}
