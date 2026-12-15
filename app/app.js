@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v66</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v67</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -846,8 +846,8 @@ const VISTAS_DUENO = {
     const visitas = (pros || []).reduce((x, p) => x + num(p.visitas), 0);
     const cliN = id => esc(S.clientes.find(c => c.id === id)?.nombre || 'Empresa');
     const lista = [
-      ...ent.map(e => ({ f: e.fecha, t: 'Empresa', n: cliN(e.cliente_id), g: num(e.llenos) + num(e.nuevos), fp: e.ventas?.forma_pago || '', m: num(e.ventas?.total), x: e.ventas?.cancelada })),
-      ...peds.map(p => ({ f: p.entregado_en, t: p.origen === 'ruta' ? 'En ruta' : 'Domicilio', n: esc(p.origen === 'ruta' ? (p.domicilio || 'En ruta') : p.nombre), g: num(p.entregado_cantidad), fp: p.forma_pago_real || '', m: num(p.monto_cobrado) }))
+      ...ent.map(e => ({ f: e.fecha, t: 'Empresa', n: cliN(e.cliente_id), d: S.clientes.find(c => c.id === e.cliente_id)?.domicilio || '', g: num(e.llenos) + num(e.nuevos), fp: e.ventas?.forma_pago || '', m: num(e.ventas?.total), x: e.ventas?.cancelada })),
+      ...peds.map(p => ({ f: p.entregado_en, t: p.origen === 'ruta' ? 'En ruta' : 'Domicilio', n: esc(p.origen === 'ruta' ? 'Venta en ruta' : p.nombre), d: p.domicilio || '', g: num(p.entregado_cantidad), fp: p.forma_pago_real || '', m: num(p.monto_cobrado) }))
     ].sort((a, b) => String(b.f).localeCompare(String(a.f)));
     document.getElementById('jd').outerHTML = `
     <div class="grid g4" style="margin-bottom:16px">
@@ -862,10 +862,17 @@ const VISTAS_DUENO = {
       ${fila('Ventas que agregó Javier', `${fmtN(R.n)} ventas sin pedido · lo paga en caja`, R, false)}
       ${fila('Total', '', T)}
       </tbody></table></div></div>
-    <div class="card"><div class="row"><h2 style="margin:0">Entregas</h2><span class="sp"></span><span class="tag inf">${fmtN(lista.length)}</span></div>
-      <div class="tw"><table><thead><tr><th>Hora</th><th>Tipo</th><th>Cliente / lugar</th><th class="n">Garrafones</th><th>Pago</th><th class="n">Total</th></tr></thead><tbody>
-      ${lista.map(r => `<tr${r.x ? ' style="opacity:.5"' : ''}><td>${fmtFecha(r.f)}</td><td><span class="tag${r.t === 'Empresa' ? ' inf' : r.t === 'En ruta' ? ' warn' : ''}">${r.t}</span></td><td>${r.n}${r.x ? ' <span class="tag bad">Cancelada</span>' : ''}</td><td class="n">${fmtN(r.g)}</td><td>${esc(r.fp)}</td><td class="n">${money(r.m)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Sin entregas en el periodo</td></tr>'}
+    <div class="card"><div class="row"><h2 style="margin:0">Entregas</h2><span class="sp"></span><span class="tag inf" id="jd-n">${fmtN(lista.length)}</span></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${[['', 'Todos'], ['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['credito', 'Crédito']].map(([k, l], i) => `<button class="btn sm ${i ? 'ghost' : ''}" data-jf="${k}">${l}</button>`).join('')}<span class="sp"></span><b id="jd-t">${fmtN(lista.reduce((a, r) => a + r.g, 0))} garrafones · ${money(lista.filter(r => !r.x).reduce((a, r) => a + r.m, 0))}</b></div>
+      <div class="tw"><table><thead><tr><th>Hora</th><th>Tipo</th><th>Cliente</th><th>Domicilio</th><th class="n">Garrafones</th><th>Pago</th><th class="n">Total</th></tr></thead><tbody>
+      ${lista.map(r => `<tr data-fp="${esc(r.fp)}" data-g="${r.g}" data-m="${r.x ? 0 : r.m}"${r.x ? ' style="opacity:.5"' : ''}><td>${fmtFecha(r.f)}</td><td><span class="tag${r.t === 'Empresa' ? ' inf' : r.t === 'En ruta' ? ' warn' : ''}">${r.t}</span></td><td>${r.n}${r.x ? ' <span class="tag bad">Cancelada</span>' : ''}</td><td class="small">${esc(r.d)}</td><td class="n">${fmtN(r.g)}</td><td>${esc(r.fp)}</td><td class="n">${money(r.m)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin entregas en el periodo</td></tr>'}
       </tbody></table></div></div>`;
+    main.querySelectorAll('[data-jf]').forEach(b => b.onclick = () => {
+      const k = b.dataset.jf; let n = 0, g = 0, m = 0;
+      main.querySelectorAll('[data-jf]').forEach(x => x.classList.toggle('ghost', x !== b));
+      main.querySelectorAll('tr[data-fp]').forEach(tr => { const ok = !k || tr.dataset.fp === k; tr.style.display = ok ? '' : 'none'; if (ok) { n++; g += +tr.dataset.g; m += +tr.dataset.m; } });
+      document.getElementById('jd-n').textContent = fmtN(n); document.getElementById('jd-t').textContent = `${fmtN(g)} garrafones · ${money(m)}`;
+    });
     main.querySelectorAll('[data-rj]').forEach(b => b.onclick = async () => {
       const f = b.dataset.rj, m = debeJavier(saldo, f).total;
       if (!(await confirmar(`¿Javier te entregó a ti <b>${money0(m)}</b> de ${f}? Deja de aparecer como deuda en caja y no entra al corte de ventanilla.`, 'Sí, me lo dio'))) return;
