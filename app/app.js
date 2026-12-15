@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v68</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v69</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -820,6 +820,46 @@ function costoProducto(p) {
 }
 const hbars = (rows, lab, v, fmt = money0) => { const mx = Math.max(1, ...rows.map(r => num(r[v]))); return rows.map(r => `<div class="hbar"><span class="lb">${esc(r[lab])}</span><span class="tr"><i style="width:${num(r[v]) / mx * 100}%"></i></span><span class="vl">${fmt(r[v])}</span></div>`).join(''); };
 
+/* Historial de compras de insumos: entradas de inventario + gastos de insumos/garrafones/hielo */
+async function historialCompras(main) {
+  const box = document.createElement('div'); box.className = 'card'; box.innerHTML = '<p class="empty">Cargando historial de compras…</p>';
+  main.insertBefore(box, main.children[1] || null);
+  const [mv, gs] = await Promise.all([
+    fetchAll(() => sb.from('movimientos').select('id,fecha,articulo_id,cantidad,motivo,gasto_id,usuario_id').eq('tipo', 'entrada').order('fecha', { ascending: false })).catch(() => []),
+    fetchAll(() => sb.from('gastos').select('id,fecha,categoria,articulo_id,descripcion,cantidad,monto,proveedor,usuario_id').in('categoria', ['insumo', 'garrafon', 'hielo', 'sanitizacion', 'limpieza']).order('fecha', { ascending: false })).catch(() => [])
+  ]);
+  const art = id => S.articulos.find(a => a.id === id)?.nombre;
+  const quien = id => S.perfiles.find(p => p.id === id)?.nombre || '';
+  const gIdx = Object.fromEntries(gs.map(g => [g.id, g])), usados = new Set();
+  const filas = mv.map(m => { const g = gIdx[m.gasto_id]; if (g) usados.add(g.id);
+    return { f: m.fecha, a: art(m.articulo_id) || 'Sin artículo', q: num(m.cantidad), m: g ? num(g.monto) : null, prov: g?.proveedor || '', nota: g?.descripcion || m.motivo || '', u: quien(m.usuario_id) }; })
+    .concat(gs.filter(g => !usados.has(g.id)).map(g => ({ f: g.fecha, a: art(g.articulo_id) || g.descripcion || g.categoria, q: g.cantidad == null ? null : num(g.cantidad), m: num(g.monto), prov: g.proveedor || '', nota: g.articulo_id ? g.descripcion : `Gasto de ${g.categoria} sin artículo ligado`, u: quien(g.usuario_id) })))
+    .sort((a, b) => String(b.f).localeCompare(String(a.f)));
+  const res = {}; filas.forEach(r => { const x = res[r.a] = res[r.a] || { a: r.a, ult: r.f, ultQ: r.q, n: 0, q: 0, m: 0 }; x.n++; x.q += num(r.q); x.m += num(r.m); });
+  const dias = f => Math.floor((Date.now() - new Date(f)) / 864e5);
+  const resumen = Object.values(res).sort((a, b) => a.a.localeCompare(b.a));
+  box.innerHTML = `<div class="row"><h2 style="margin:0">Historial de compras</h2><span class="sp"></span><button class="btn sm ghost" id="hc-x">Descargar Excel</button></div>
+    <p class="mut small">Cada entrada de inventario y cada compra de insumos, garrafones o hielo capturada en planta.</p>
+    <div class="tw"><table><thead><tr><th>Artículo</th><th>Última compra</th><th class="n">Hace</th><th class="n">Compras</th><th class="n">Piezas</th><th class="n">Gastado</th></tr></thead><tbody>
+    ${resumen.map(r => `<tr><td><b>${esc(r.a)}</b></td><td>${fmtFecha(r.ult)}${r.ultQ != null ? ` · ${fmtN(r.ultQ)}` : ''}</td><td class="n">${fmtN(dias(r.ult))} días</td><td class="n">${fmtN(r.n)}</td><td class="n">${fmtN(r.q)}</td><td class="n">${money0(r.m)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Todavía no hay compras capturadas</td></tr>'}
+    </tbody></table></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:14px 0 8px"><button class="btn sm" data-hc="">Todos</button>${resumen.map(r => `<button class="btn sm ghost" data-hc="${esc(r.a)}">${esc(r.a)}</button>`).join('')}</div>
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Artículo</th><th class="n">Cantidad</th><th class="n">Monto</th><th>Proveedor / nota</th><th>Capturó</th></tr></thead><tbody>
+    ${filas.map(r => `<tr data-ha="${esc(r.a)}"><td>${fmtFecha(r.f)}</td><td>${esc(r.a)}</td><td class="n">${r.q == null ? '—' : fmtN(r.q)}</td><td class="n">${r.m == null ? '—' : money(r.m)}</td><td class="small">${esc([r.prov, r.nota].filter(Boolean).join(' · '))}</td><td class="small">${esc(r.u)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  box.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => {
+    box.querySelectorAll('[data-hc]').forEach(x => x.classList.toggle('ghost', x !== b));
+    box.querySelectorAll('tr[data-ha]').forEach(tr => tr.style.display = !b.dataset.hc || tr.dataset.ha === b.dataset.hc ? '' : 'none');
+  });
+  box.querySelector('#hc-x').onclick = () => {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = '﻿' + [['Fecha', 'Artículo', 'Cantidad', 'Monto', 'Proveedor', 'Nota', 'Capturó'].join(','),
+      ...filas.map(r => [new Date(r.f).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }), r.a, r.q ?? '', r.m ?? '', r.prov, r.nota, r.u].map(q).join(','))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `compras_insumos_agua_inmaculada_${fechaMX()}.csv`; a.click();
+  };
+}
+
 const VISTAS_DUENO = {
   /* ---------- JAVIER (dueños): corte rápido de todo lo suyo ---------- */
   async javierD(main) {
@@ -1198,6 +1238,7 @@ const VISTAS_DUENO = {
       ${eq.map(a => `<tr><td><b>${esc(a.nombre)}</b><br><span class="mut small">${esc(a.notas || '')}</span></td><td>${esc([a.marca, a.modelo].filter(Boolean).join(' / '))}</td><td>${esc(a.numero_serie || '')}</td><td>${a.fecha_compra || ''}</td><td class="n">${a.valor_compra ? money(a.valor_compra) : ''}</td><td><button class="btn sm ghost" data-ed="${a.id}">Editar</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Agrega aquí bombas, tanques, membranas, lámpara UV, llenadora, etc.</td></tr>'}
       </tbody></table></div></div>`;
     const reload = () => VISTAS_DUENO.inventario(main);
+    historialCompras(main);
     document.getElementById('i-nuevo').onclick = () => editarArticulo(null, reload, 'insumo');
     document.getElementById('i-nuevo-eq').onclick = () => editarArticulo(null, reload, 'equipo');
     main.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarArticulo(S.articulos.find(a => a.id == b.dataset.ed), reload));
