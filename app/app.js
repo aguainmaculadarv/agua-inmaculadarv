@@ -199,7 +199,7 @@ function shell(tabs, contenido) {
   $app.innerHTML = `
   <div class="top">
     <div class="brand"><img src="icon-192.png" alt=""><span>Agua Inmaculada</span></div>
-    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v64</span></div>
+    <div class="who"><b>${esc(S.perfil.nombre)}</b><br>${rolTxt}${S.turno ? ' · turno ' + fmtHora(S.turno.abierto_en) : ''} <span style="opacity:.6;font-size:11px">v65</span></div>
     <button onclick="salir()">Salir</button>
   </div>
   ${tabs ? `<div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>` : ''}
@@ -599,6 +599,9 @@ const VISTAS_PLANTA = {
         if (e2) throw e2;
         toast('Pago de Javier registrado', 'ok');
         await VISTAS_PLANTA.javier(main);
+        const { data: ca } = await sb.rpc('cerrar_turnos_javier_si_al_corriente');
+        if (ca?.cerrados) toast(`Javier quedó al corriente: se cerró su turno (${ca.cerrados})`, 'ok');
+        else if (ca?.pendiente) toast(`Falta cobrarle ${ca.efectivo >= 1 ? money0(ca.efectivo) + ' en efectivo' : ''}${ca.efectivo >= 1 && ca.transferencia >= 1 ? ' y ' : ''}${ca.transferencia >= 1 ? money0(ca.transferencia) + ' en transferencia' : ''} para cerrar su turno`, 'warn');
         if (r?.venta_id) await mostrarTicket(r.venta_id, f === 'efectivo');
         else if (r?.empresas) toast(`Efectivo de empresas recibido: ${money0(r.empresas)}`, 'ok');
       });
@@ -866,7 +869,8 @@ const VISTAS_DUENO = {
     main.querySelectorAll('[data-rj]').forEach(b => b.onclick = async () => {
       const f = b.dataset.rj, m = debeJavier(saldo, f).total;
       if (!(await confirmar(`¿Javier te entregó a ti <b>${money0(m)}</b> de ${f}? Deja de aparecer como deuda en caja y no entra al corte de ventanilla.`, 'Sí, me lo dio'))) return;
-      await busy(b, async () => { const { error: er } = await sb.rpc('recibir_pago_javier', { p_forma: f }); if (er) throw er; toast('Pago de Javier registrado', 'ok'); VISTAS_DUENO.javierD(main); });
+      await busy(b, async () => { const { error: er } = await sb.rpc('recibir_pago_javier', { p_forma: f }); if (er) throw er;
+        const { data: ca } = await sb.rpc('cerrar_turnos_javier_si_al_corriente'); toast(ca?.cerrados ? 'Pago registrado y turno de Javier cerrado' : 'Pago de Javier registrado', 'ok'); VISTAS_DUENO.javierD(main); });
     });
   },
 
