@@ -284,3 +284,4 @@ begin
 end $$;
 
 select nombre, precio, precio_domicilio, activo from productos where nombre in ('Hielo chico','Hielo grande');
+-- reenviado 16-dic-2026: el hielo de pedidos en línea no se estaba guardando
