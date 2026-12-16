@@ -313,6 +313,8 @@ const VISTAS_REPARTO = {
       const p = ps.find(x => x.id == b.dataset.ent);
       modal(`<h2>Entregar a ${esc(p.nombre)}</h2><p><b>${esc(txtMarcas(p))}</b></p>
         <div class="field"><label>Garrafones entregados</label><input type="number" id="ep-q" value="${p.cantidad}" inputmode="numeric"></div>
+        ${(() => { const mk = p.marcas || {}, hc = Math.max(num(p.hielo_chico), num(mk['Hielo chico'])), hg = Math.max(num(p.hielo_grande), num(mk['Hielo grande']));
+          return hc || hg ? `<div class="card" style="padding:10px;margin-bottom:12px;background:#eef8fb"><b>Más hielo:</b> ${[hc ? hc + ' chico' : '', hg ? hg + ' grande' : ''].filter(Boolean).join(' · ')}<br><span class="small mut">El hielo va aparte; ya está sumado en "Cobrar". No lo pongas en garrafones.</span></div>` : ''; })()}
         <div class="field"><label>¿Cómo pagó?</label><div class="pay"><button data-fp="efectivo" class="${p.forma_pago === 'efectivo' ? 'on' : ''}">Efectivo</button><button data-fp="transferencia" class="${p.forma_pago === 'transferencia' ? 'on' : ''}">Transferencia</button></div></div>
         <div class="total"><span>Cobrar</span><span id="ep-t">${money(totalPedido(p))}</span></div>
         <div class="row"><button class="btn ghost" data-close>Cancelar</button><span class="sp"></span><button class="btn ok" id="ep-b">Confirmar entrega</button></div>`,
